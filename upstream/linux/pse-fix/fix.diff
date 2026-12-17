@@ -1,8 +1,8 @@
 diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
-index a5e6d7b26b9fd7a1c082096f77e7b9bf6e6b0281..c71acfd5337cdff015068a2cbbff851251930c0b 100644
+index ae31175921a07e7e90eb681a29b46b89fcd82401..10d267b9eee965daa6d5d2805086eebc7a56120d 100644
 --- a/drivers/net/pse-pd/pse_core.c
 +++ b/drivers/net/pse-pd/pse_core.c
-@@ -469,9 +469,6 @@ static int _pse_pi_disable(struct pse_controller_dev *pcdev, int id)
+@@ -473,9 +473,6 @@ static int _pse_pi_disable(struct pse_controller_dev *pcdev, int id)
  
  	pse_pi_deallocate_pw_budget(&pcdev->pi[id]);
  
@@ -12,7 +12,7 @@ index a5e6d7b26b9fd7a1c082096f77e7b9bf6e6b0281..c71acfd5337cdff015068a2cbbff8512
  	return 0;
  }
  
-@@ -493,6 +490,8 @@ static int pse_disable_pi_pol(struct pse_controller_dev *pcdev, int id)
+@@ -497,6 +494,8 @@ static int pse_disable_pi_pol(struct pse_controller_dev *pcdev, int id)
  	ret = _pse_pi_disable(pcdev, id);
  	if (ret)
  		notifs |= ETHTOOL_PSE_EVENT_SW_PW_CONTROL_ERROR;
@@ -21,7 +21,7 @@ index a5e6d7b26b9fd7a1c082096f77e7b9bf6e6b0281..c71acfd5337cdff015068a2cbbff8512
  
  	ntf.notifs = notifs;
  	ntf.id = id;
-@@ -709,8 +708,11 @@ static int pse_pi_disable(struct regulator_dev *rdev)
+@@ -726,8 +725,11 @@ static int pse_pi_disable(struct regulator_dev *rdev)
  	pi = &pcdev->pi[id];
  	mutex_lock(&pcdev->lock);
  	ret = _pse_pi_disable(pcdev, id);
@@ -34,7 +34,7 @@ index a5e6d7b26b9fd7a1c082096f77e7b9bf6e6b0281..c71acfd5337cdff015068a2cbbff8512
  
  	mutex_unlock(&pcdev->lock);
  	return 0;
-@@ -1229,10 +1231,16 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
+@@ -1313,10 +1315,16 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
  				ret = 0;
  		}
  	} else if (notifs & ETHTOOL_C33_PSE_EVENT_DISCONNECTION) {

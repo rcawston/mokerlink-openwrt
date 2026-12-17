@@ -1,0 +1,65 @@
+diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
+index 10d267b9eee965daa6d5d2805086eebc7a56120d..180ef690929a9c3483cf50e0523835fc56d63f58 100644
+--- a/drivers/net/pse-pd/pse_core.c
++++ b/drivers/net/pse-pd/pse_core.c
+@@ -639,6 +639,12 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+ 		return ret;
+ 	}
+ 
++	/* A PI that holds budget and is enabled, or whose state can't be
++	 * read, is powered: don't allocate its budget a second time.
++	 */
++	if (pi->pw_allocated_mW && pse_pi_is_hw_enabled(pcdev, id))
++		return 0;
++
+ 	ret = ops->pi_get_pw_req(pcdev, id);
+ 	if (ret < 0)
+ 		return ret;
+@@ -657,16 +663,32 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+ 			pw_req = ret;
+ 	}
+ 
+-	ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, extack);
+-	if (ret)
+-		return ret;
++	/* A PI that is off can hold budget, as its turn-on can still be
++	 * pending in the hardware. It keeps the budget if it requests the
++	 * same again, so that no other PI gets it in between. Otherwise it is
++	 * disabled first, so that it can't turn on if the request is refused.
++	 */
++	if (pi->pw_allocated_mW != pw_req) {
++		if (pi->pw_allocated_mW) {
++			ret = _pse_pi_disable(pcdev, id);
++			if (ret)
++				return ret;
++		}
++
++		ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, extack);
++		if (ret)
++			return ret;
++	}
+ 
+ 	ret = ops->pi_enable(pcdev, id);
+ 	if (ret) {
+-		pse_pi_deallocate_pw_budget(pi);
+ 		NL_SET_ERR_MSG_FMT(extack,
+ 				   "PI %d: enable error %d",
+ 				   id, ret);
++		/* Disabled again, which frees its budget. If that fails too,
++		 * its state is unknown, and it keeps its budget.
++		 */
++		_pse_pi_disable(pcdev, id);
+ 		return ret;
+ 	}
+ 
+@@ -1316,7 +1338,9 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
+ 		}
+ 	} else if (notifs & ETHTOOL_C33_PSE_EVENT_DISCONNECTION) {
+ 		struct pse_pi *pi = &pcdev->pi[id];
+-		bool disable = pi->admin_state_enabled && pi->isr_pd_detected;
++		/* Budget can also be left from a failed disable */
++		bool disable = pi->pw_allocated_mW ||
++			       (pi->admin_state_enabled && pi->isr_pd_detected);
+ 
+ 		/* Cleared first, so that the retry doesn't enable it again */
+ 		pi->isr_pd_detected = false;

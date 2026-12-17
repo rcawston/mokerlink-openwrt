@@ -1,0 +1,34 @@
+net: pse-pd: don't allocate the budget of a powered PI again
+
+With software power control, power is delivered to an admin enabled PI
+when its PD is classified and when its power domain is retried, whether
+the PI holds budget already or not. Then
+pse_pi_allocate_pw_budget_static_prio() requests its budget a second
+time and overwrites pw_allocated_mW, so the first allocation is never
+freed.
+
+By its datasheet, the TPS23881 turns a PI on only after its next
+detection and classification cycle. Until then the PI reads as off, and
+any retry of its power domain takes it for waiting for power and
+allocates its budget again. So does a retry when reading the admin state
+of a powered PI fails, and a classification reported for a powered PI.
+
+Don't deliver power to a PI that holds budget and is enabled, or whose
+state can't be read. A PI that holds budget while it is off keeps it when
+it requests the same again. When it requests another budget, disable it
+first, so that it can't turn on without budget if the request is refused.
+
+For the same reason, disable a PI when enabling it fails, instead of only
+freeing its budget. If that fails too, its state is unknown and it keeps
+its budget, which a later disconnection frees.
+
+Sashiko, the netdev AI review bot, pointed out the cases of the admin
+state read error and of a failed disable in its review of v1 of "net:
+pse-pd: don't enable a PI again while disabling it" (the Link below). Not
+seen on hardware: with these functions run in user space, with a mocked
+controller that turns PIs on with the delay of the TPS23881, these cases
+leaked budget, and don't with this change. Build-tested. What is left, a
+second allocation while making room for a PI, is for the next patch.
+
+Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
+Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/

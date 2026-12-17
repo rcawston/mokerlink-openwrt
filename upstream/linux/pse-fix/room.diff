@@ -1,8 +1,8 @@
 diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
-index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5c78885ba 100644
+index 180ef690929a9c3483cf50e0523835fc56d63f58..8d390c412f4f82c4aa24a87ce3aa16d0800c1ada 100644
 --- a/drivers/net/pse-pd/pse_core.c
 +++ b/drivers/net/pse-pd/pse_core.c
-@@ -335,7 +335,7 @@ pse_pi_is_admin_enable_pending(struct pse_controller_dev *pcdev, int id)
+@@ -344,7 +344,7 @@ pse_pi_is_admin_enable_pending(struct pse_controller_dev *pcdev, int id)
  }
  
  static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
@@ -11,7 +11,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  					     struct netlink_ext_ack *extack);
  
  /**
-@@ -344,36 +344,36 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -353,36 +353,37 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
   * @pcdev: a pointer to the PSE controller device
   * @pw_d: a pointer to the PSE power domain
   *
@@ -20,16 +20,17 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 - * hardware power enabled. Used when there are changes in connection status,
 - * admin state, or priority that might allow previously unpowered ports to
 - * receive power, especially in over-budget conditions.
-+ * Scans all ports in the specified power domain, from the highest priority
-+ * (lowest value) to the lowest, and attempts to enable power delivery to any
-+ * ports that have admin enable state set but don't yet have hardware power
-+ * enabled. Used when there are changes in connection status, admin state, or
-+ * priority that might allow previously unpowered ports to receive power,
-+ * especially in over-budget conditions. Going from the highest priority keeps
-+ * a port of lower priority from taking the budget that one of higher priority
-+ * waits for, only to be turned off for it again. A port of lower priority can
-+ * still take budget that one of higher priority can't use: the port of higher
-+ * priority can turn it off later.
++ * Scans the ports of this PSE controller in the specified power domain, from
++ * the highest priority (lowest value) to the lowest, and attempts to enable
++ * power delivery to any ports that have admin enable state set but don't yet
++ * have hardware power enabled. The ports of other controllers that share the
++ * power domain are not scanned. Used when there are changes in connection
++ * status, admin state, or priority that might allow previously unpowered ports
++ * to receive power, especially in over-budget conditions. Going from the
++ * highest priority keeps a port of lower priority from taking the budget that
++ * one of higher priority waits for, only to be turned off for it again. A port
++ * of lower priority can still take budget that one of higher priority can't
++ * use: the port of higher priority can turn it off later.
   */
  static void pse_pw_d_retry_power_delivery(struct pse_controller_dev *pcdev,
  					  struct pse_power_domain *pw_d)
@@ -70,7 +71,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  	}
  }
  
-@@ -473,63 +473,265 @@ static int _pse_pi_disable(struct pse_controller_dev *pcdev, int id)
+@@ -477,63 +478,268 @@ static int _pse_pi_disable(struct pse_controller_dev *pcdev, int id)
  }
  
  /**
@@ -143,13 +144,15 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 + * @off_pw: array of nr_lines power budgets in mW, all 0 on entry; set to the
 + *	    budget of each PI selected
 + *
-+ * Only the enabled PIs of this PSE controller that hold budget in the power
-+ * domain of the PI, with a lower priority (higher value), are selected. The
-+ * budget that such a PI holds while it is off is freed, as it is not in use.
-+ * The PIs are picked from the lowest priority, and at the same priority from
-+ * the last one, until their budget and the unclaimed budget make room for the
-+ * request. Then the picks that are not needed are left out, from the highest
-+ * priority, so that each PI selected is needed.
++ * Only the PIs of this PSE controller that hold budget in the power domain of
++ * the PI, with a lower priority (higher value), are selected, if they are
++ * enabled or can still turn on: a PI that is off may be waiting for the
++ * hardware to power it. Those that hold budget without a PD or admin disabled
++ * are disabled, which frees it. The PIs are picked from the lowest priority,
++ * and at the same priority from the last one, until their budget and the
++ * unclaimed budget make room for the request. Then the picks that are not
++ * needed are left out, from the highest priority, so that each PI selected is
++ * needed.
 + *
 + * Only the unclaimed budget of the domain's own supply is counted. When a
 + * supply it is supplied from is short of budget, the request fails after the
@@ -178,14 +181,19 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 +			continue;
 +
 +		ret = pse_pi_is_hw_enabled(pcdev, i);
-+		if (ret > 0)
++		if (ret < 0)
++			continue;
++
++		/* Off, but its turn-on can be pending in the hardware */
++		if (ret || (pcdev->pi[i].admin_state_enabled &&
++			    pcdev->pi[i].isr_pd_detected))
 +			__set_bit(i, pis);
-+		else if (!ret)
-+			pse_pi_deallocate_pw_budget(&pcdev->pi[i]);
++		else
++			_pse_pi_disable(pcdev, i);
 +	}
 +	ret = 0;
 +
-+	pw = regulator_get_unclaimed_power_budget(pi->pw_d->supply);
++	pw = regulator_get_unclaimed_power_budget(pi->rdev->supply);
 +	while (pw < pw_req) {
 +		i = pse_pis_lowest_prio(pcdev, pis);
 +		if (i < 0) {
@@ -222,15 +230,13 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 + * pse_pi_power_again - Give a PI disabled to make room its budget back, and
 + *			enable it
   * @pcdev: a pointer to the PSE
-+ * @pw_d: a pointer to the PSE power domain
   * @id: index of the PSE PI
 + * @pw: power budget in mW that the PI held
   *
   * Return: 0 on success and failure value on error
   */
 -static int pse_disable_pi_pol(struct pse_controller_dev *pcdev, int id)
-+static int pse_pi_power_again(struct pse_controller_dev *pcdev,
-+			      struct pse_power_domain *pw_d, int id, int pw)
++static int pse_pi_power_again(struct pse_controller_dev *pcdev, int id, int pw)
  {
 -	unsigned long notifs = ETHTOOL_PSE_EVENT_OVER_BUDGET;
 -	struct pse_ntf ntf = {};
@@ -239,7 +245,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 -	dev_dbg(pcdev->dev, "Disabling PI %d to free power budget\n", id);
 -
 -	ret = _pse_pi_disable(pcdev, id);
-+	ret = regulator_request_power_budget(pw_d->supply, pw);
++	ret = regulator_request_power_budget(pcdev->pi[id].rdev->supply, pw);
  	if (ret)
 -		notifs |= ETHTOOL_PSE_EVENT_SW_PW_CONTROL_ERROR;
 -	else if (pse_pw_d_is_sw_pw_control(pcdev, pcdev->pi[id].pw_d))
@@ -264,25 +270,25 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 - *			 power domain
 + * pse_pis_power_again - Power the PIs disabled to make room again
   * @pcdev: a pointer to the PSE
-  * @pw_d: a pointer to the PSE power domain
+- * @pw_d: a pointer to the PSE power domain
 - * @prio: priority
 + * @off_pw: array of nr_lines power budgets in mW, the budget that each PI
-+ *	    disabled held and 0 for the others; all 0 on return
++ *	    disabled held and 0 for the others; on return, only that of the PIs
++ *	    whose budget is gone
   *
 - * Return: 0 on success and failure value on error
 + * From the highest priority, each PI gets back the budget it held, if it is
 + * still unclaimed, and is enabled again. A PI that can't stays disabled,
-+ * waiting for power, and is notified as over budget when its budget is gone,
-+ * or of the error when it fails to enable.
++ * waiting for power: the caller notifies it as over budget when its budget is
++ * gone. When it fails to enable, the error is notified here.
   */
 -static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
 -			       struct pse_power_domain *pw_d,
 -			       int prio)
-+static void pse_pis_power_again(struct pse_controller_dev *pcdev,
-+				struct pse_power_domain *pw_d, int *off_pw)
++static void pse_pis_power_again(struct pse_controller_dev *pcdev, int *off_pw)
  {
 -	int i;
-+	unsigned long notifs;
++	unsigned long notifs = ETHTOOL_PSE_EVENT_SW_PW_CONTROL_ERROR;
 +	int prio, i, ret;
 +
 +	for (prio = 0; prio < pcdev->nr_lines; prio++) {
@@ -290,15 +296,13 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 +			if (!off_pw[i] || pcdev->pi[i].prio != prio)
 +				continue;
 +
-+			ret = pse_pi_power_again(pcdev, pw_d, i, off_pw[i]);
-+			if (ret) {
-+				notifs = ret == -ERANGE ?
-+					 ETHTOOL_PSE_EVENT_OVER_BUDGET :
-+					 ETHTOOL_PSE_EVENT_SW_PW_CONTROL_ERROR;
-+				pse_pi_notify(pcdev, i, notifs);
-+			}
++			ret = pse_pi_power_again(pcdev, i, off_pw[i]);
++			if (ret == -ERANGE)
++				continue;
 +
 +			off_pw[i] = 0;
++			if (ret)
++				pse_pi_notify(pcdev, i, notifs);
 +		}
 +	}
 +}
@@ -310,7 +314,8 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 + * @id: index of the PSE PI that requests power
 + * @pw_req: power requested in mW
 + * @off_pw: array of nr_lines power budgets in mW, all 0 on entry; set to the
-+ *	    budget that each PI disabled held, and all 0 again on failure
++ *	    budget that each PI disabled held, on failure only for those that
++ *	    stay disabled as their budget is gone
 + *
 + * On failure, each PI disabled gets its budget back and is enabled again if it
 + * can. A PI that fails to disable is left as it is, with its budget.
@@ -321,7 +326,6 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 +static int pse_pi_make_room(struct pse_controller_dev *pcdev, int id,
 +			    int pw_req, int *off_pw)
 +{
-+	struct pse_power_domain *pw_d = pcdev->pi[id].pw_d;
 +	int ret, i;
 +
 +	ret = pse_pw_d_select_pis_to_disable(pcdev, id, pw_req, off_pw);
@@ -358,15 +362,16 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  
 -	return 0;
 +	if (!ret)
-+		ret = regulator_request_power_budget(pw_d->supply, pw_req);
++		ret = regulator_request_power_budget(pcdev->pi[id].rdev->supply,
++						     pw_req);
 +	if (ret)
-+		pse_pis_power_again(pcdev, pw_d, off_pw);
++		pse_pis_power_again(pcdev, off_pw);
 +
 +	return ret;
  }
  
  /**
-@@ -539,36 +741,41 @@ static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
+@@ -543,37 +749,41 @@ static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
   * @pw_req: power requested in mW
@@ -393,7 +398,8 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 -	int ret, _prio;
 -
 -	_prio = pcdev->nr_lines;
--	while (regulator_request_power_budget(pi->pw_d->supply, pw_req) == -ERANGE) {
+-	while (regulator_request_power_budget(pi->rdev->supply, pw_req) ==
+-	       -ERANGE) {
 -		if (_prio <= pi->prio) {
 -			NL_SET_ERR_MSG_FMT(extack,
 -					   "PI %d: not enough power budget available",
@@ -405,7 +411,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 -		ret = pse_disable_pi_prio(pcdev, pi->pw_d, _prio);
 -		if (ret < 0)
 -			return ret;
-+	ret = regulator_request_power_budget(pi->pw_d->supply, pw_req);
++	ret = regulator_request_power_budget(pi->rdev->supply, pw_req);
 +	if (ret == -ERANGE) {
 +		*off_pw = kcalloc(pcdev->nr_lines, sizeof(**off_pw),
 +				  GFP_KERNEL);
@@ -424,7 +430,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  
  	pi->pw_allocated_mW = pw_req;
  	return 0;
-@@ -579,12 +786,16 @@ pse_pi_allocate_pw_budget_static_prio(struct pse_controller_dev *pcdev, int id,
+@@ -584,12 +794,16 @@ pse_pi_allocate_pw_budget_static_prio(struct pse_controller_dev *pcdev, int id,
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
   * @pw_req: power requested in mW
@@ -442,7 +448,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  {
  	struct pse_pi *pi = &pcdev->pi[id];
  
-@@ -594,7 +805,7 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
+@@ -599,7 +813,7 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
  	/* PSE_BUDGET_EVAL_STRAT_STATIC */
  	if (pi->pw_d->budget_eval_strategy == PSE_BUDGET_EVAL_STRAT_STATIC)
  		return pse_pi_allocate_pw_budget_static_prio(pcdev, id, pw_req,
@@ -451,12 +457,12 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  
  	return 0;
  }
-@@ -605,17 +816,24 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
+@@ -610,17 +824,21 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
   *				       acquired.
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
-+ * @made_room: if not NULL, set to whether the PI got power and PIs of lower
-+ *	       priority stay disabled for it, which can leave budget for PIs
++ * @made_room: if not NULL, set to true when PIs of lower priority were disabled
++ *	       for the PI and stay disabled, which can leave budget for PIs
 + *	       waiting for power
   * @extack: extack for error reporting
   *
@@ -472,49 +478,50 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 -	int ret, pw_req;
 +	int ret, pw_req, i;
 +	int *off_pw = NULL;
-+
-+	if (made_room)
-+		*made_room = false;
  
- 	if (!ops->pi_get_pw_req) {
- 		/* No power allocation management */
-@@ -657,26 +875,43 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
- 			pw_req = ret;
+ 	/* pse_isr(), a priority change and the retry after a disable all
+ 	 * power a PI through here, so stop them here once unregistering
+@@ -675,9 +893,10 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+ 				return ret;
+ 		}
+ 
+-		ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, extack);
++		ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, &off_pw,
++						extack);
+ 		if (ret)
+-			return ret;
++			goto out;
  	}
  
--	ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, extack);
-+	ret = pse_pi_allocate_pw_budget(pcdev, id, pw_req, &off_pw, extack);
- 	if (ret)
--		return ret;
-+		goto out;
- 
  	ret = ops->pi_enable(pcdev, id);
- 	if (ret) {
--		pse_pi_deallocate_pw_budget(pi);
+@@ -685,20 +904,34 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
  		NL_SET_ERR_MSG_FMT(extack,
  				   "PI %d: enable error %d",
  				   id, ret);
--		return ret;
+-		/* Disabled again, which frees its budget. If that fails too,
+-		 * its state is unknown, and it keeps its budget.
 +		/* Disabled again, which frees its budget, the PIs disabled for
 +		 * it get their power back. If that fails too, its state is
 +		 * unknown: it keeps its budget, and they stay off.
-+		 */
+ 		 */
+-		_pse_pi_disable(pcdev, id);
+-		return ret;
 +		if (!_pse_pi_disable(pcdev, id) && off_pw)
-+			pse_pis_power_again(pcdev, pi->pw_d, off_pw);
++			pse_pis_power_again(pcdev, off_pw);
  	}
  
 -	return 0;
++out:
 +	/* The PIs disabled to make room that stay off are over budget */
 +	for (i = 0; off_pw && i < pcdev->nr_lines; i++) {
 +		if (!off_pw[i])
 +			continue;
 +
 +		pse_pi_notify(pcdev, i, ETHTOOL_PSE_EVENT_OVER_BUDGET);
-+		if (made_room && !ret)
++		if (made_room)
 +			*made_room = true;
 +	}
 +
-+out:
 +	kfree(off_pw);
 +	return ret;
  }
@@ -527,7 +534,7 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  	int id, ret = 0;
  
  	ops = pcdev->ops;
-@@ -692,12 +927,18 @@ static int pse_pi_enable(struct regulator_dev *rdev)
+@@ -719,12 +952,18 @@ static int pse_pi_enable(struct regulator_dev *rdev)
  		if (pcdev->pi[id].isr_pd_detected) {
  			struct netlink_ext_ack extack;
  
@@ -547,14 +554,16 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
  		mutex_unlock(&pcdev->lock);
  		return ret;
  	}
-@@ -1234,14 +1475,20 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
+@@ -1326,16 +1565,22 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
  
  	if (notifs & ETHTOOL_C33_PSE_EVENT_CLASSIFICATION) {
  		struct netlink_ext_ack extack;
 +		bool made_room = false;
  
  		pcdev->pi[id].isr_pd_detected = true;
- 		if (pcdev->pi[id].admin_state_enabled) {
+ 		/* Powering a PI fails once unregister started, do not try */
+ 		if (pcdev->pi[id].admin_state_enabled &&
+ 		    !pcdev->unregistering) {
  			ret = _pse_pi_delivery_power_sw_pw_ctrl(pcdev, id,
 +								&made_room,
  								&extack);
@@ -567,4 +576,4 @@ index b2118b38c7a554ae95af3b26a749d45054ef3198..860de0befdfb1d6abd294e427bda45c5
 +						      pcdev->pi[id].pw_d);
  	} else if (notifs & ETHTOOL_C33_PSE_EVENT_DISCONNECTION) {
  		struct pse_pi *pi = &pcdev->pi[id];
- 		bool disable = pi->admin_state_enabled && pi->isr_pd_detected;
+ 		/* Budget can also be left from a failed disable */

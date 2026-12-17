@@ -14,20 +14,19 @@ to Linux was withdrawn after a review pointed that out.
 
 ## Status
 
-As of 19 October 2026:
+As of 16 December 2026:
 
 | Submission | Where | State |
 |---|---|---|
-| PSE core fix | netdev, `[PATCH net]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) sent. v2 moves the retry of the power domain out of `_pse_pi_disable()` into its callers, as Kory Maincent asked, and keeps it after `pse_disable_pi_pol()`, as netdev's AI review found that leaving it out keeps PIs off whose budget wasn't needed; the priorities need a separate patch |
-| PSE core fix | OpenWrt, generic pending patch | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994), updated to v2, in quilt's format, which its review asked for |
-| PSE priorities (`pse-prio-fix`, two patches) | netdev, `[PATCH net]` | not sent: applies on top of the PSE core fix, so it waits for that to be applied; fixes a recursion until the stack overflows when a waiting PI turns off PIs of lower priority, which the code before has as well; build-tested only |
-| PSE classification reported with a detection (`pse-detect-fix`) | netdev, `[PATCH net]` | ready, not sent; pointed out by netdev's AI review, affects the TPS23881, build-tested only |
+| PSE core fixes (`pse-fix`, three patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds two: no second budget for a powered port, and turning off ports of lower priority without the recursion that can overflow the stack. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; not sent yet, waits for a test on the switch. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December fixes the same bug as v2 |
+| PSE core fixes | OpenWrt, generic pending patches | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994) has v2; to be updated once v3 is on netdev |
+| PSE budget across controllers | netdev | planned after v3: a port waiting on one chip doesn't get the power freed on the other. First the retry, then turning off ports of the other chip |
 | switch link change fix | OpenWrt | [openwrt/openwrt#25995](https://github.com/openwrt/openwrt/pull/25995), merged on 21 October 2026 (`906c981d2c3b`) after the update Markus Stockhausen asked for: the MAC link change stays for ports with in-band status, and the interrupt handler doesn't look at the PHY of an SFP module. `patches/0003-*` goes when `OPENWRT_COMMIT` is moved past it |
 | RTL9300 port LEDs (`leds`) | linux-leds | [sent and withdrawn](https://lore.kernel.org/all/20261018194339.132-1-ross@r-sc.ca/): Andrew Lunn asked for port LEDs in the switch driver's port nodes, and Markus Stockhausen, who keeps OpenWrt's RTL930x switch driver, has no time to take it upstream yet |
 | PoE LEDs in OpenWrt | OpenWrt | through [openwrt/openwrt#25341](https://github.com/openwrt/openwrt/pull/25341) (software-controlled LEDs in the realtek switch driver), tested on this board; the board's LED nodes follow once it is merged |
 | shared-SCL I²C (`i2c`) | linux-i2c | [sent and withdrawn](https://lore.kernel.org/all/20261018194315.945-1-ross@r-sc.ca/): `i2c-gpio` does it |
-| board.json PoE default | netifd | [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97), merged on 20 October 2026 (`06fc90458560`); OpenWrt's netifd package doesn't include it yet |
-| the board | OpenWrt | [openwrt/openwrt#26042](https://github.com/openwrt/openwrt/pull/26042), without the PoE LEDs; needs an OpenWrt netifd package update that includes openwrt/netifd#97 |
+| board.json PoE default | netifd | [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97), merged on 20 October 2026 (`06fc90458560`), in OpenWrt's netifd package since 28 October 2026 (`0747c5b48890`); the base-files function is in OpenWrt as `80a409022c` |
+| the board | OpenWrt | [openwrt/openwrt#26042](https://github.com/openwrt/openwrt/pull/26042), two commits, without the PoE LEDs; rebased on 16 December 2026. Support for the RTL8238, by jmspswny, is to follow on top of it, with the driver moved to a generic pending patch |
 | PSE priority choices in the web UI | LuCI | [openwrt/luci#9141](https://github.com/openwrt/luci/pull/9141) |
 | RTL8239 PSE (`pse`), PSE LED trigger names (`pse-led-triggers`) | netdev, linux-leds | not sent; wait for the PSE series they depend on ([Dependencies](#dependencies)) |
 
@@ -40,9 +39,7 @@ As of 19 October 2026:
 | PSE LED trigger names in `leds/common.yaml` | not needed | `pse-led-triggers`: with the PSE LED trigger series |
 | board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in the board pull request; netifd itself: `device: add a board.json default for the pse option`, a pull request to [openwrt/netifd](https://github.com/openwrt/netifd) (`netifd TREE`) | none |
 | the device | `realtek: rtl930x: add support for MokerLink POE-10G07110GSM` | none |
-| PSE core fix: a PI disabled with software power control is not enabled again by the retry of its power domain | `generic: pse-pd: don't enable a PI again while disabling it`: this repository's `835-*` as `generic/pending-6.18/898-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net tree as a fix (`Fixes: ffef61d6d273`), netdev; made against mainline |
-| PSE priorities: a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing | this repository's `836-*` and `837-*`; for OpenWrt once it is on netdev | `pse-prio-fix`: net tree as a fix, on top of `pse-fix` |
-| PSE classification reported with a detection | not needed for this board: the RTL8239 driver reports a detection on its own | `pse-detect-fix`: net tree as a fix |
+| PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, and a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing | this repository's `835-*` to `837-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
 | link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change` (`patches/0003-*`, a patch to OpenWrt's own driver), a separate pull request (`openwrt TREE dsa-fix`) | none |
 
 Not submitted: the `mokerlink-*` tools and the first-boot defaults in
@@ -186,9 +183,9 @@ done
 The board and the switch driver fix change OpenWrt's own files. Their
 patches are made against the pinned commit and applied with a three-way
 merge, so they follow main unless someone changed the same lines. The PSE
-core fix becomes `898-*`, after the PSE series it applies on top of; once
-it is on netdev, make its branch again with `--link
-https://lore.kernel.org/...` so that the pending patch links to it. Push
+core fixes become `899-*`, after the PSE series they apply on top of; once
+they are on netdev, make the branch again with `--link
+https://lore.kernel.org/...` so that the pending patches link to them. Push
 the branches to your fork of openwrt/openwrt and open the pull requests on
 GitHub. With `build realtek/rtl930x/mokerlink_poe-10g07110gsm` in its
 description, OpenWrt's CI builds the board pull request's images and
@@ -219,17 +216,15 @@ One series at a time, each on its tree:
 
 | Series | Base | Subject prefix |
 |---|---|---|
-| `pse-fix` | `net/main` | `[PATCH net]` |
-| `pse-prio-fix` | `net/main` with `pse-fix` | `[PATCH net]` |
-| `pse-detect-fix` | `net/main` | `[PATCH net]` |
+| `pse-fix` | `net-next/main` | `[PATCH net-next]` |
 | `leds` | `leds/for-leds-next` | `[PATCH]` |
 | `pse` | `net-next/main`, once the PSE series it needs is in it | `[PATCH net-next]` |
 
 ```sh
-git -C ~/linux checkout -B mokerlink-pse-fix net/main
-scripts/make-upstream.py linux ~/linux pse-fix -v 2 --signoff
+git -C ~/linux checkout -B mokerlink-pse-fix net-next/main
+scripts/make-upstream.py linux ~/linux pse-fix -v 3 --signoff --author "Name <email>"
 cd ~/linux
-./scripts/checkpatch.pl --strict -g net/main..HEAD
+./scripts/checkpatch.pl --strict -g net-next/main..HEAD
 ./scripts/get_maintainer.pl ~/mokerlink/build/upstream/linux/pse-fix/*.patch
 git send-email --to=netdev@vger.kernel.org --cc=... ~/mokerlink/build/upstream/linux/pse-fix/*.patch
 ```
@@ -249,13 +244,15 @@ first, so `*.patch` is only the new version. netdev wants at least 24
 hours between versions, and each version as a new thread rather than a
 reply to the earlier one.
 
-The PSE core fix goes to the net tree on its own. It is made against
-mainline (it touches the same functions as in OpenWrt's kernel, without
-OpenWrt's pending PSE patches around them), was tested on the switch in
-OpenWrt and build-tested on mainline (`scripts/check-kernel.sh`, which
-CI runs on the tip of the net tree with `W=1`), and is a regular bug for the
-kernel's threat model (it needs an admin action or an unplug), so it goes
-to the list, not to the security team.
+The PSE core fixes go to net-next, which has other fixes to the same
+functions that the net tree doesn't. The bugs are in the code since the
+budget evaluation strategies were added. They are made against it (the same
+functions as in OpenWrt's kernel, where the power domain still holds the
+supply handle that each PI uses in net-next) and build-tested on it
+(`scripts/check-kernel.sh`, which CI runs on the tip of net-next with
+`W=1`). They are regular bugs for the kernel's threat model (they need an
+admin action, a plug or an unplug), so they go to the list, not to the
+security team.
 
 `scripts/make-upstream.py patches` writes the kernel patches as OpenWrt
 carries them to `build/upstream/patches`, for a quick review without a

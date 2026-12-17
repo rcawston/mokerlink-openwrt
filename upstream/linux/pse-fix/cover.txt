@@ -1,0 +1,60 @@
+net: pse-pd: fix the power budget of the static strategy
+
+With software power control and the static budget strategy, the power
+budget is miscounted and the priorities don't work:
+
+- Disabling a PI, or unplugging its PD, powers the PI again, as the retry
+  of the PIs waiting for power runs before its state is cleared, and leaks
+  budget (patch 1).
+- A PI that is powered already, or about to be, can get its budget a
+  second time. The first allocation is never freed (patch 2).
+- With priorities set and the budget short, making room for a PI retries
+  the PIs turned off for it, and the PI itself, from inside its own
+  allocation. That can recurse until the kernel stack overflows, or undoes
+  making room (patch 3).
+
+The TPS23881 is the only driver in mainline that uses this strategy. By
+its datasheet it clears the class of a PI that is turned off, so it
+shouldn't show the first problem or the recursion. Both need a driver that
+still reports the class then, as that of the RTL8239 on which I found the
+first one, which isn't in mainline yet. On the TPS23881, the budget
+allocated twice while a PI is turning on is what to look for, and with
+priorities, the budget of a PI turned off going to another PI that waits.
+
+v2 was patch 1 alone, which keeps the retry after turning a PI off to make
+room, and with it the recursion.
+
+Daniel Golle also sent a fix for the problem of patch 1, which skips the
+PI in the retry:
+https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/
+Patch 1 moves the retry to the callers instead, as Kory asked on v1, so
+that a nested retry doesn't power the PI again either.
+
+Patch 3 is not small for a fix. Turning PIs off without a retry is what
+stops the recursion; selecting them first, and returning their budget on
+failure, keep it from leaving PIs off for nothing.
+
+Not fixed here:
+- When controllers share a supply, only the PIs of the controller with
+  the event are turned off and retried. A PI that waits on another
+  controller stays off after budget is freed, also with the default
+  priorities. I plan to send that as a separate series, the retry first.
+- pse_isr() takes the lock of the controller and then that of the supply,
+  regulator_enable() the other way round. Kyle Swenson's RFC is about
+  that deadlock:
+  https://lore.kernel.org/netdev/20261020-pse_regulator_fixes-v1-1-fd6084a22cba@est.tech/
+- The regulator core reserves budget on the supply's own parent first, and
+  doesn't give that back when the supply itself refuses the request.
+
+Each patch builds without warnings with W=1 and sparse. The budget code
+was also run in user space with random events and mocked controllers: one
+and two of them, with events of the other one in between, with changing
+power limits, with failing register accesses, and both with PIs that turn
+on at once and with the delayed turn-on and cleared class of the TPS23881.
+With the series there was no recursion, no leaked budget and no load over
+the budget. With one controller, and no failures or limit changes, no PI
+was left waiting that could be powered.
+
+Patch 1 was tested as v2 on a switch with two RTL8239 controllers.
+Patches 2 and 3 are not tested on hardware yet. Kory, a test on a TPS23881
+would be welcome.

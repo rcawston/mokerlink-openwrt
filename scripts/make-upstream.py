@@ -14,18 +14,16 @@ openwrt  adds one pull request's commits to TREE, an openwrt.git checkout,
                   without the PoE LED driver, whose LEDs follow with
                   openwrt/openwrt#25341
          dsa-fix  the link change fix in the realtek switch driver
-         pse-fix  the PSE core fix as a generic pending kernel patch; with
-                  --link, the patch links to its submission to netdev
+         pse-fix  the PSE core fixes as generic pending kernel patches;
+                  with --link, they link to their submission to netdev
 netifd   adds the board.json default for the pse option to TREE, a
          netifd.git checkout, and writes it to build/upstream/netifd
-linux    adds one series (pse, leds, pse-led-triggers, pse-fix,
-         pse-prio-fix, which applies on top of pse-fix, pse-detect-fix or
-         tps23881-disc-fix) as
+linux    adds one series (pse, leds, pse-led-triggers or pse-fix) as
          commits to TREE, a Linux checkout of the subsystem tree it goes
          to, with MAINTAINERS entries, and writes it with a cover letter and
          the subject prefix of that tree to build/upstream/linux/SERIES.
          The Kconfig and Makefile hunks are made against v6.18, the PSE
-         core fixes against mainline; they are applied with a three-way
+         core fixes against net-next; they are applied with a three-way
          merge. Earlier patches in that directory are removed first.
 patches  writes the kernel patches as OpenWrt carries them (OpenWrt's
          kernel context) to DIR, for review; no tree needed.
@@ -38,7 +36,7 @@ Options:
   --assisted-by VALUE       add an Assisted-by tag with VALUE. The kernel
                             dropped the tag in October 2026 (docs: remove
                             Assisted-by references), so it is off by default
-  --link URL                openwrt pse-fix: the netdev submission of the fix
+  --link URL                openwrt pse-fix: the netdev submission of the fixes
   -v N, --reroll-count N    linux: version N of the series ([PATCH net v2]),
                             with the changes since the earlier versions from
                             upstream/linux/SERIES/changes.txt below the ---
@@ -67,7 +65,7 @@ DSA_PATCH = os.path.join(REPO, 'patches/0003-realtek-dsa-let-phylib-read-the-PHY
 BASE_FILES_PATCH = os.path.join(REPO, 'patches/0004-base-files-add-a-uci-defaults-function-for-the-PSE-default.patch')
 NETIFD_PATCH = os.path.join(REPO, 'openwrt/package/network/config/netifd/patches/'
                             '100-device-add-a-board.json-default-for-the-pse-option.patch')
-PSE_FIX_NUMBER = '898'
+PSE_FIX_NUMBER = '899'
 DTS = 'target/linux/realtek/dts/rtl9303_mokerlink_poe-10g07110gsm.dts'
 
 PSE_YAML = 'Documentation/devicetree/bindings/net/pse-pd/realtek,rtl8239.yaml'
@@ -112,50 +110,21 @@ SERIES = {
              '834-dt-bindings-leds-common-add-PSE-power-interface-triggers.patch', 'common.diff'),
         ],
     },
-    # A fix for the net tree; in OpenWrt a generic pending patch
+    # Fixes for net-next, whose PSE core they are made against; in OpenWrt
+    # generic pending patches
     'pse-fix': {
         'openwrt': None,
         'list': 'netdev@vger.kernel.org',
-        'prefix': 'PATCH net',
+        'prefix': 'PATCH net-next',
         'maintainers': None,
         'patches': [
             ('1-fix.txt', [],
              '835-net-pse-pd-don-t-enable-a-PI-again-while-disabling-it.patch', 'fix.diff'),
-        ],
-    },
-    # Applies on top of pse-fix
-    'pse-prio-fix': {
-        'openwrt': None,
-        'list': 'netdev@vger.kernel.org',
-        'prefix': 'PATCH net',
-        'maintainers': None,
-        'patches': [
-            ('1-classify.txt', [],
+            ('2-budget.txt', [],
              '836-net-pse-pd-don-t-allocate-the-budget-of-a-powered-PI-again.patch',
-             'classify.diff'),
-            ('2-fix.txt', [],
-             '837-net-pse-pd-make-room-for-a-PI-without-recursing.patch', 'fix.diff'),
-        ],
-    },
-    # Fixes not in this repository's build, as they change nothing for the
-    # RTL8239: a TPS23881 driver fix, and one for a detection reported with
-    # another event, which the RTL8239 driver never does
-    'tps23881-disc-fix': {
-        'openwrt': None,
-        'list': 'netdev@vger.kernel.org',
-        'prefix': 'PATCH net',
-        'maintainers': None,
-        'patches': [
-            ('1-fix.txt', [], None, 'fix.diff'),
-        ],
-    },
-    'pse-detect-fix': {
-        'openwrt': None,
-        'list': 'netdev@vger.kernel.org',
-        'prefix': 'PATCH net',
-        'maintainers': None,
-        'patches': [
-            ('1-fix.txt', [], None, 'fix.diff'),
+             'budget.diff'),
+            ('3-room.txt', [],
+             '837-net-pse-pd-make-room-for-a-PI-without-recursing.patch', 'room.diff'),
         ],
     },
 }
@@ -402,13 +371,18 @@ def openwrt_dsa_fix(tree, args):
 
 
 def openwrt_pse_fix(tree, args):
-    """the PSE core fix as a generic pending patch, after the PSE series
-    (897-*) whose changes it applies on top of"""
-    subject, text = openwrt_patch_text(args, 'pse-fix', 0, 1)
-    path = f'target/linux/generic/pending-6.18/{PSE_FIX_NUMBER}-{slug(subject)}.patch'
-    write(os.path.join(tree, path), text)
+    """the PSE core fixes as generic pending patches, after the PSE series
+    (897-*) whose changes they apply on top of"""
+    n = len(SERIES['pse-fix']['patches'])
+    paths = []
+    for i in range(n):
+        subject, text = openwrt_patch_text(args, 'pse-fix', i, n)
+        path = (f'target/linux/generic/pending-6.18/'
+                f'{PSE_FIX_NUMBER}-{i + 1:02d}-{slug(subject)}.patch')
+        write(os.path.join(tree, path), text)
+        paths.append(path)
     subject, body = message(os.path.join(UPSTREAM, 'openwrt', '5-pse-fix.txt'))
-    commit(tree, args, subject, body, [path])
+    commit(tree, args, subject, body, paths)
 
 
 OPENWRT_PRS = {'board': openwrt_board, 'dsa-fix': openwrt_dsa_fix,

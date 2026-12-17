@@ -16,22 +16,28 @@ second time. On an admin enable, where the PI isn't waiting yet, the PI
 turned off is powered again right away, and the priorities never take
 effect.
 
+The recursion needs a driver whose pi_get_pw_req() still returns the
+class of a PI that was just turned off. By its datasheet, the TPS23881
+clears the class then. There, the retry can still give the budget just
+freed to other PIs that wait for power, or allocate that of the PI
+itself a second time.
+
 Make room without retrying the power domain:
 
-- Select the PIs to turn off before turning any off: only the enabled
-  PIs of lower priority that hold budget, from the lowest priority and,
-  at the same priority, from the last one, until their budget and the
-  unclaimed budget make room; then leave out those that aren't needed,
-  from the highest priority. If that can't make room, nothing is turned
-  off. Budget that such a PI holds while it is off is freed, as it is
-  not in use.
+- Select the PIs to turn off before turning any off: those of lower
+  priority that hold budget and are enabled, or can still turn on, from
+  the lowest priority and, at the same priority, from the last one, until
+  their budget and the unclaimed budget make room; then leave out those
+  that aren't needed, from the highest priority. If that can't make room,
+  nothing is turned off. A PI of lower priority that holds budget without
+  a PD, or admin disabled, is disabled, which frees it.
 - Turn them off and request the budget. If that fails, or enabling the
-  PI fails and it can be disabled again, give each PI turned off the
-  budget it held back and enable it again, without making room for it
-  in turn.
+  PI fails and it can be disabled again, return to each PI turned off the
+  budget it held, if that is still unclaimed, and enable it again,
+  without making room for it in turn.
 - Notify the PIs that stay off as over budget, once that is known.
-- After an admin enable or a classification that made room, retry the
-  power domain for the budget left over.
+- After an admin enable or a classification that left such PIs off,
+  retry the power domain once for the budget left over.
 
 Retry the PIs of a power domain from the highest priority, as
 ethtool-netlink.rst documents for the power-up order, so that a PI of
@@ -45,15 +51,21 @@ use, as that one can turn it off later.
 
 As before, only the PIs of the PSE controller of the PI are turned off
 and retried, also when its power domain is shared with another
-controller. Only the unclaimed budget of the domain's own supply is
-counted: when a supply it is supplied from is short of budget, the
-request fails after the PIs are turned off, they get their budget back,
-and the priorities don't apply to that shortage.
+controller: a PI waiting for power there doesn't get the budget freed
+here. Only the unclaimed budget of the domain's own supply is counted:
+when a supply it is supplied from is short of budget, the request fails
+after the PIs are turned off, and they get their budget back, again at
+each retry of the domain while the PI waits. The priorities don't apply
+to that shortage.
 
 Sashiko, the netdev AI review bot, pointed out in its review of v1 of
-"net: pse-pd: don't enable a PI again while disabling it" (the Link
-below) that leaving out the retry alone leaves PIs off for nothing. Not
-reproduced on hardware; build-tested only.
+"net: pse-pd: don't enable a PI again while disabling it" (the first Link
+below) that leaving out the retry alone leaves PIs off for nothing. Its
+review of v2 (the second Link) reports the recursion and the second
+allocation. Not seen on hardware: with these functions run in user space,
+with mocked controllers and random events, making room recursed without
+end before this change, and doesn't with it. Build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/
+Link: https://lore.kernel.org/netdev/179266373570.3135.5306089916848589884@kernel.org/

@@ -1,3 +1,14 @@
+Changes in v3:
+- Target net-next instead of net, which doesn't have Carlo Szelinsky's and
+  Kory's recent fixes to the same functions. Each PI uses its own supply
+  handle for the budget there.
+- New patch 2, so that a powered PI doesn't get its budget a second time.
+- New patch 3 for the retry that v2 kept after turning a PI off to make
+  room, which can recurse, and for the priority cut-off of the retry that
+  never took effect (Sashiko, Kory).
+
+v2: https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/
+
 Changes in v2:
 - Move the retry of the power domain out of _pse_pi_disable() into its
   callers, instead of splitting out a __pse_pi_disable() without it
