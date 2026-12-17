@@ -104,6 +104,7 @@ struct rtl8239_priv {
 	const struct firmware *fw;
 	unsigned long next_fw_check;
 	unsigned long delivering;	/* PIs delivering at the last poll */
+	unsigned long poll_failed;	/* PIs whose last poll failed */
 	u8 chip_type;
 
 	/* Budget mode, see the top of the file */
@@ -111,6 +112,7 @@ struct rtl8239_priv {
 	unsigned long pd_found;		/* PIs with a PD reported to the core */
 	unsigned long switched_on;	/* PIs in auto mode */
 	unsigned long powered;		/* ... that delivered power since */
+	unsigned long lost;		/* PIs that failed to switch on or off */
 	unsigned long redetecting;	/* PIs switched off, PD being found again */
 	unsigned long on_since[RTL8239_MAX_CHANS];
 	unsigned long off_since[RTL8239_MAX_CHANS];
@@ -238,7 +240,11 @@ static int rtl8239_pi_enable(struct pse_controller_dev *pcdev, int id)
 	int ret;
 
 	ret = rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_AUTO);
-	if (ret || !priv->budget)
+	if (!priv->budget)
+		return ret;
+
+	__assign_bit(id, &priv->lost, ret);
+	if (ret)
 		return ret;
 
 	__set_bit(id, &priv->switched_on);
@@ -250,11 +256,23 @@ static int rtl8239_pi_enable(struct pse_controller_dev *pcdev, int id)
 static int rtl8239_pi_disable(struct pse_controller_dev *pcdev, int id)
 {
 	struct rtl8239_priv *priv = to_rtl8239(pcdev);
+	int ret;
 
-	if (priv->budget)
-		return rtl8239_pi_switch_off(priv, id);
+	if (!priv->budget)
+		return rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_OFF);
 
-	return rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_OFF);
+	/*
+	 * Off already, as when the core disables a port that was reported as
+	 * disconnected. This must not fail then, as the core would keep the
+	 * budget of the port.
+	 */
+	if (!test_bit(id, &priv->switched_on) && !test_bit(id, &priv->lost))
+		return 0;
+
+	ret = rtl8239_pi_switch_off(priv, id);
+	if (ret)
+		__set_bit(id, &priv->lost);
+	return ret;
 }
 
 static int rtl8239_pi_is_enabled(struct rtl8239_priv *priv, int id)
@@ -655,7 +673,8 @@ static int rtl8239_pi_pd_found(struct rtl8239_priv *priv, int id, u8 *pd_class)
  * PD gone (disconnection). A port the core switched on that stops being
  * powered, because the PD went away or the chip switched it off, or that is
  * not powered in time, goes back to waiting and is reported as disconnected;
- * a PD still there is then found again.
+ * a PD still there is then found again. So does a port that failed to switch
+ * on or off, once it is off: the core doesn't try again by itself.
  */
 static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 				   bool enabled, bool delivering,
@@ -681,8 +700,10 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 		}
 
 		ret = rtl8239_pi_switch_off(priv, id);
-		if (ret)
+		if (ret) {
+			__set_bit(id, &priv->lost);
 			return ret;
+		}
 		__clear_bit(id, &priv->pd_found);
 		*event = ETHTOOL_C33_PSE_EVENT_DISCONNECTION;
 		return 0;
@@ -700,6 +721,18 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 		ret = 0;
 	if (ret)
 		return ret;
+
+	if (test_bit(id, &priv->lost)) {
+		if (enabled)
+			return 0;
+
+		__clear_bit(id, &priv->lost);
+		__clear_bit(id, &priv->pd_found);
+		__set_bit(id, &priv->redetecting);
+		priv->off_since[id] = jiffies;
+		*event = ETHTOOL_C33_PSE_EVENT_DISCONNECTION;
+		return 0;
+	}
 
 	/* The result of before a switch-off is gone until then */
 	if (test_bit(id, &priv->redetecting)) {
@@ -723,7 +756,9 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 
 /*
  * Polled: report PIs that started or stopped delivering power, which also
- * updates the LED triggers, and the budget mode events
+ * updates the LED triggers, and the budget mode events. An error on a PI is
+ * only logged, and the PI polled again the next time: returning it would drop
+ * the events of the other PIs, which are not found again.
  */
 static int rtl8239_map_event(int irq, struct pse_controller_dev *pcdev,
 			     unsigned long *notifs, unsigned long *notifs_mask)
@@ -739,17 +774,18 @@ static int rtl8239_map_event(int irq, struct pse_controller_dev *pcdev,
 		if (!pcdev->pi[i].np)
 			continue;
 
-		ret = rtl8239_pi_power(priv, i, &enabled, &delivering);
-		if (ret)
-			return ret;
-
 		event = 0;
-		if (priv->budget) {
+		ret = rtl8239_pi_power(priv, i, &enabled, &delivering);
+		if (!ret && priv->budget)
 			ret = rtl8239_pi_budget_event(priv, i, enabled,
 						      delivering, &event);
-			if (ret)
-				return ret;
+		if (ret) {
+			if (!__test_and_set_bit(i, &priv->poll_failed))
+				dev_warn(pcdev->dev, "PI %d: polling failed: %d\n",
+					 i, ret);
+			continue;
 		}
+		__clear_bit(i, &priv->poll_failed);
 
 		if (delivering != test_bit(i, &priv->delivering)) {
 			__assign_bit(i, &priv->delivering, delivering);
