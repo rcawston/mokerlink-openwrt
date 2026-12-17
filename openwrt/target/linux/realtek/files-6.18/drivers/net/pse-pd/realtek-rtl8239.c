@@ -87,6 +87,10 @@
 #define RTL8239_POWER_OFF_TIMEOUT_MS	500
 /* ... and how long the chip takes to detect and classify a PD again */
 #define RTL8239_REDETECT_TIME		(3 * HZ)
+/* ... and for how many polls a detection and class result must hold */
+#define RTL8239_PD_STABLE_POLLS		2
+#define RTL8239_PD_UNKNOWN		0xff	/* no result yet */
+#define RTL8239_PD_NONE			0xfe	/* no PD found */
 
 /* 30.52 uA per LSB, 1.953 mV per LSB, as the vendor firmware scales them */
 #define RTL8239_UA_PER_LSB_X4096	125000
@@ -117,6 +121,8 @@ struct rtl8239_priv {
 	unsigned long on_since[RTL8239_MAX_CHANS];
 	unsigned long off_since[RTL8239_MAX_CHANS];
 	u8 pd_class[RTL8239_MAX_CHANS];	/* class of the PD found */
+	u8 pd_seen[RTL8239_MAX_CHANS];	/* last class found, or PD_NONE/UNKNOWN */
+	u8 pd_polls[RTL8239_MAX_CHANS];	/* polls since it changed */
 };
 
 static struct rtl8239_priv *to_rtl8239(struct pse_controller_dev *pcdev)
@@ -220,6 +226,7 @@ static int rtl8239_pi_switch_off(struct rtl8239_priv *priv, int id)
 	__clear_bit(id, &priv->switched_on);
 	__set_bit(id, &priv->redetecting);
 	priv->off_since[id] = jiffies;
+	priv->pd_seen[id] = RTL8239_PD_UNKNOWN;
 	ret = rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_OFF);
 	if (ret)
 		return ret;
@@ -681,7 +688,7 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 				   unsigned long *event)
 {
 	struct device *dev = priv->pcdev.dev;
-	u8 pd_class;
+	u8 pd_class, seen;
 	int ret;
 
 	if (test_bit(id, &priv->switched_on)) {
@@ -709,11 +716,18 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 		return 0;
 	}
 
-	/* Back to waiting after a firmware reload or a failed switch-off */
+	/*
+	 * Back to waiting after a firmware reload or a failed switch-off. A
+	 * port the core has not switched on may also still have power from
+	 * before the driver was bound (a warm reboot keeps the chips running),
+	 * which semi-automatic mode does not take away. A port in mode off
+	 * that still has power is left alone until the chip drops it.
+	 */
 	ret = rtl8239_pi_get_mode(priv, id);
 	if (ret < 0)
 		return ret;
-	if (ret == RTL8239_OP_MODE_AUTO)
+	if (ret == RTL8239_OP_MODE_AUTO ||
+	    (ret == RTL8239_OP_MODE_SEMIAUTO && enabled))
 		ret = rtl8239_pi_switch_off(priv, id);
 	else if (ret != RTL8239_OP_MODE_SEMIAUTO && !enabled)
 		ret = rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_SEMIAUTO);
@@ -744,7 +758,23 @@ static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 	ret = rtl8239_pi_pd_found(priv, id, &pd_class);
 	if (ret < 0)
 		return ret;
-	if (ret == test_bit(id, &priv->pd_found))
+
+	/*
+	 * Waiting in semi-automatic mode, the chip detects and classifies the
+	 * PD again and again, and a class code read in between can be off
+	 * (0xd for a class 4 PD): report a result only once it has held.
+	 */
+	seen = ret ? pd_class : RTL8239_PD_NONE;
+	if (seen != priv->pd_seen[id]) {
+		priv->pd_seen[id] = seen;
+		priv->pd_polls[id] = 0;
+	}
+	if (priv->pd_polls[id] < RTL8239_PD_STABLE_POLLS - 1) {
+		priv->pd_polls[id]++;
+		return 0;
+	}
+	if (ret == test_bit(id, &priv->pd_found) &&
+	    (!ret || pd_class == priv->pd_class[id]))
 		return 0;
 
 	__assign_bit(id, &priv->pd_found, ret);
@@ -1013,6 +1043,7 @@ static int rtl8239_probe(struct i2c_client *client)
 			 rtl8239_fw_name(priv));
 
 	priv->budget = rtl8239_has_supply(dev);
+	memset(priv->pd_seen, RTL8239_PD_UNKNOWN, sizeof(priv->pd_seen));
 	ret = rtl8239_enable_channels(priv);
 	if (ret)
 		return dev_err_probe(dev, ret, "cannot enable the ports\n");
