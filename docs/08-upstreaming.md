@@ -37,7 +37,7 @@ As of 16 December 2026:
 | RTL8239 PSE: binding, driver | `realtek: add Realtek RTL8239 PSE driver` (`831-*`, `kmod-pse-realtek-rtl8239`) | `pse` series: net-next, netdev |
 | RTL9300 port LEDs: binding, switch binding, driver | not in the board pull request: the PoE LEDs follow with openwrt/openwrt#25341's software-controlled LEDs in the switch driver. This repository's own build keeps `832-*` and `kmod-leds-rtl9300-port` until then | `leds` series: leds tree, linux-leds (the switch binding patch also to netdev); withdrawn, see the status |
 | PSE LED trigger names in `leds/common.yaml` | not needed | `pse-led-triggers`: with the PSE LED trigger series |
-| board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in the board pull request; netifd itself: `device: add a board.json default for the pse option`, a pull request to [openwrt/netifd](https://github.com/openwrt/netifd) (`netifd TREE`) | none |
+| board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in OpenWrt as `80a409022c`; netifd itself: `device: add a board.json default for the pse option`, merged in [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97) (`netifd TREE`) | none |
 | the device | `realtek: rtl930x: add support for MokerLink POE-10G07110GSM` | none |
 | PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, and a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing | this repository's `835-*` to `837-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
 | link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change` (`patches/0003-*`, a patch to OpenWrt's own driver), a separate pull request (`openwrt TREE dsa-fix`) | none |
@@ -58,9 +58,10 @@ package), so this repository adds one, in three parts:
   default. The default is filled in where netifd parses a device's UCI
   settings, so that it applies again when a change to the section
   restarts the device, and when a device without a section is claimed.
-  The build carries it as a patch to OpenWrt's netifd package; upstream
-  it is a pull request to netifd, after which OpenWrt's netifd package
-  needs a bump.
+  The build carries it as a patch to OpenWrt's netifd package. netifd
+  has it since openwrt/netifd#97 (`06fc90458560`); the patch goes once
+  OpenWrt's netifd package is bumped past that and the pinned OpenWrt
+  commit includes the bump.
 - base-files gets `ucidef_set_network_device_pse PORT 0|1`. It writes a
   JSON boolean, which netifd's typed lookup needs; the existing
   `ucidef_set_network_device_gro` writes a string, so netifd never applies
@@ -68,7 +69,8 @@ package), so this repository adds one, in three parts:
 - the device's case in `realtek_setup_poe()` sets it for lan1-lan7.
 
 Without the netifd change, the default is ignored and the ports stay off,
-so the board pull request names the netifd pull request it depends on.
+which is why the board pull request waited for openwrt/netifd#97; OpenWrt's
+netifd package has had it since 28 October 2026.
 The alternative, if reviewers prefer it, is to leave the supply out of
 the device tree upstream: the ports then run in auto mode, on and without
 a budget, as in the stock firmware.
@@ -82,11 +84,15 @@ firmware the owner copied in.
 
 The fan control is part of the device commit: a case in the realtek
 target's `base-files/etc/init.d/hwmon_fancontrol` (in `patches/0001-*`),
-which programs a board's fan controller once at boot. The same file
-already puts the same ADT7476 into its automatic mode for the Plasma Cloud
-ESX28/PSX28; this board's case sets the stock behaviour (all outputs
-following the hottest sensor, 50 % up to 64 °C, full speed from 66 °C)
-and keeps the fans at 50 % below the start temperature rather than off.
+which programs a board's fan controller once at boot. It calls
+`adt747x_fancontrol`, which the same file already uses for the same chip
+on the Plasma Cloud ESX28/PSX28 and the Horaco ZX-SWTGW2C48NS, once for
+each of the three outputs: the stock behaviour (all outputs following the
+hottest sensor, 50 % up to 64 °C, full speed from 66 °C), the fans kept
+at 50 % below the start temperature rather than off, and the critical
+limit at the chip's power-on value. The pinned OpenWrt commit predates
+that function, so `patches/0000-*` backports it for this repository's
+build only.
 The device tree can't express any of this: the adt7475 binding allows a
 start duty only in a deprecated form.
 
@@ -110,8 +116,8 @@ OpenWrt.
   names that contain a Linux I²C bus number (`pse-1-0022:...`), and to ask
   for `trigger-sources = <&pse_port1>` instead. That needs the trigger
   series to match LEDs by `trigger-sources`, so raise it with its author.
-- The device commit needs the RTL8239 driver commit and the base-files
-  commit before it.
+- The device commit needs the RTL8239 driver commit before it, and the
+  base-files function, which is in OpenWrt as `80a409022c`.
 - The board's PoE LEDs need openwrt/openwrt#25341; until it is merged,
   an OpenWrt image of the board has them dark.
 
@@ -208,7 +214,8 @@ scripts/make-upstream.py netifd ~/netifd --signoff
 
 Push the branch to your fork of openwrt/netifd and open the pull request
 there, mentioning Carlo Szelinsky, who added netifd's PSE options, and
-Robert Marko, who merged them.
+Robert Marko, who merged them. This is done: it is openwrt/netifd#97,
+merged on 20 October 2026.
 
 ### Linux
 
