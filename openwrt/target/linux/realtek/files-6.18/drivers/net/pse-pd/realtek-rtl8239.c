@@ -377,14 +377,21 @@ static const int rtl8239_class_power[] = {
 static int rtl8239_pi_get_pw_req(struct pse_controller_dev *pcdev, int id)
 {
 	struct rtl8239_priv *priv = to_rtl8239(pcdev);
+	u32 min_mw = 0;
 	int class;
 
 	if (priv->budget && test_bit(id, &priv->pd_found))
 		class = priv->pd_class[id];
 	else
 		class = rtl8239_pi_get_pw_class(pcdev, id);
+	if (class < 0)
+		return class;
 
-	return class < 0 ? class : rtl8239_class_power[class];
+	/* TEST ONLY, not for main: count a small PD on this port as a big one */
+	of_property_read_u32(pcdev->pi[id].np, "test-only,min-request-milliwatt",
+			     &min_mw);
+
+	return max_t(int, rtl8239_class_power[class], min_mw);
 }
 
 static int rtl8239_read_word(struct i2c_client *client, u8 reg)

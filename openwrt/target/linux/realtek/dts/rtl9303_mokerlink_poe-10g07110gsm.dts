@@ -211,6 +211,8 @@
 					#pse-cells = <0>;
 					pairset-names = "alternative-a", "alternative-b";
 					pairsets = <&pse_a_ch2>, <&pse_a_ch3>;
+					/* TEST ONLY: counts as class 7 at least */
+					test-only,min-request-milliwatt = <75000>;
 					vpwr-supply = <&poe_supply>;
 				};
 
@@ -260,6 +262,8 @@
 					#pse-cells = <0>;
 					pairset-names = "alternative-a", "alternative-b";
 					pairsets = <&pse_b_ch0>, <&pse_b_ch1>;
+					/* TEST ONLY: counts as class 7 at least */
+					test-only,min-request-milliwatt = <75000>;
 					vpwr-supply = <&poe_supply>;
 				};
 
@@ -269,6 +273,8 @@
 					#pse-cells = <0>;
 					pairset-names = "alternative-a", "alternative-b";
 					pairsets = <&pse_b_ch2>, <&pse_b_ch3>;
+					/* TEST ONLY: counts as class 7 at least */
+					test-only,min-request-milliwatt = <75000>;
 					vpwr-supply = <&poe_supply>;
 				};
 
