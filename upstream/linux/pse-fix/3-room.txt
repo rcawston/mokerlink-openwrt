@@ -1,70 +1,96 @@
 net: pse-pd: make room for a PI without recursing
 
 With the static budget strategy, making room for a PI whose request
-doesn't fit can recurse until the stack overflows. The PI turns off the
-PIs of lower priority in its power domain, a whole priority level at a
-time, with pse_disable_pi_pol(), which then retries the power delivery
-of the PIs waiting for power in the domain. The PI is waiting for power
-itself when its PD is classified, and during every retry of the domain:
-after a disconnection, an admin disable or a priority change. The retry
-then powers the PI just turned off again with the budget it freed, if it
-comes first in the domain, and allocates the budget of the PI again,
-from inside its own allocation, which turns the other PI off again, and
-so on. If the PI turned off comes after it, the retry powers the PI
-itself, from inside its own allocation, which can then allocate it a
-second time. On an admin enable, where the PI isn't waiting yet, the PI
-turned off is powered again right away, and the priorities never take
-effect.
+doesn't fit can recurse until the stack overflows. PIs of lower priority
+on the same controller are turned off with pse_disable_pi_pol(), a whole
+priority level at a time. After each of them, it retries the PIs of the
+controller that wait for power in the domain.
 
-The recursion needs a driver whose pi_get_pw_req() still returns the
+Say PI B is turned off to make room for PI A. A waits for power itself
+when its PD is classified, and during every retry of the domain: after a
+disconnection, an admin disable or a priority change. If B comes before
+A, the retry powers B again with the budget it freed, and then requests
+the budget of A again, from inside the first request of A. That turns B
+off again, and so on. If B comes after A, the retry powers A, and the
+first request can then allocate the budget of A a second time. On an
+admin enable, A isn't waiting yet: the retry powers B again right away,
+and the priorities never take effect.
+
+Powering B again needs a driver whose pi_get_pw_req() still returns the
 class of a PI that was just turned off. By its datasheet, the TPS23881
 clears the class then. There, the retry can still give the budget just
-freed to other PIs that wait for power, or allocate that of the PI
-itself a second time.
+freed to other PIs that wait for power, or allocate that of A a second
+time.
 
 Make room without retrying the power domain:
 
-- Select the PIs to turn off before turning any off: those of lower
-  priority that hold budget and are enabled, or can still turn on, from
-  the lowest priority and, at the same priority, from the last one, until
-  their budget and the unclaimed budget make room; then leave out those
-  that aren't needed, from the highest priority. If that can't make room,
-  nothing is turned off. A PI of lower priority that holds budget without
-  a PD, or admin disabled, is disabled, which frees it.
-- Turn them off and request the budget. If that fails, or enabling the
-  PI fails and it can be disabled again, return to each PI turned off the
-  budget it held, if that is still unclaimed, and enable it again,
-  without making room for it in turn.
+- Select the PIs to turn off before turning any off. Candidates are the
+  PIs of lower priority that hold budget and are enabled, or can still
+  turn on. Pick them from the lowest priority, and at the same priority
+  from the last one, until their budget and the unclaimed budget make
+  room. Then leave out those that aren't needed, from the highest
+  priority. If there can't be enough room, turn nothing off.
+- Disable a PI of lower priority that is off but holds budget without a
+  PD, or while admin disabled. That frees its budget.
+- Request the budget that is still missing, and only then turn the
+  selected PIs off, so that nothing is turned off when the request is
+  refused. They keep their budget until the PI is on, so that no other
+  controller can claim it in between. The PI then takes over their
+  budget, and the rest is freed. If the PI fails to turn on, turn them
+  on again.
 - Notify the PIs that stay off as over budget, once that is known.
 - After an admin enable or a classification that left such PIs off,
-  retry the power domain once for the budget left over.
+  retry the power domain once, as budget can be left over. Do the same
+  when the PI gave back budget because its request changed before it
+  turned on, or because it failed to turn on with budget that it got
+  without making room.
+
+So a PI of the lowest priority can stay on while one above it is turned
+off, when its own budget is too small to help. ethtool-netlink.rst
+documents that ports of lower priority are turned off first, but turning
+it off as well would gain nothing.
 
 Retry the PIs of a power domain from the highest priority, as
 ethtool-netlink.rst documents for the power-up order, so that a PI of
-lower priority doesn't take the budget that one of higher priority
-waits for, only to be turned off for it again. Events reported
-together are still handled one PI at a time, in the order of their
-index. This drops on purpose the cut-off that prio_max was meant for,
-and which never took effect, as it was reset for every PI: a PI of
-lower priority can still take budget that a PI of higher priority can't
-use, as that one can turn it off later.
+lower priority doesn't take the budget that one of higher priority waits
+for, only to be turned off for it again. Events reported together are
+still handled one PI at a time, in the order of their index. This drops
+on purpose the cut-off that prio_max was meant for, and which never took
+effect, as it was reset for every PI: a PI of lower priority can still
+take budget that a PI of higher priority can't use, as that one can turn
+it off later.
 
-As before, only the PIs of the PSE controller of the PI are turned off
-and retried, also when its power domain is shared with another
-controller: a PI waiting for power there doesn't get the budget freed
-here. Only the unclaimed budget of the domain's own supply is counted:
-when a supply it is supplied from is short of budget, the request fails
-after the PIs are turned off, and they get their budget back, again at
-each retry of the domain while the PI waits. The priorities don't apply
-to that shortage.
+As before, only PIs on the controller of the PI are turned off and
+retried, also when its power domain is shared with another controller. A
+PI that waits for power there doesn't get the budget freed here. The
+next patch offers it that budget, but still turns off no PI on another
+controller.
+
+Only the unclaimed budget of the domain's own supply is counted. When a
+supply further up is short of budget, the request for what is missing is
+refused, and no PI is turned off: the priorities don't apply to that
+shortage.
 
 Sashiko, the netdev AI review bot, pointed out in its review of v1 of
-"net: pse-pd: don't enable a PI again while disabling it" (the first Link
-below) that leaving out the retry alone leaves PIs off for nothing. Its
-review of v2 (the second Link) reports the recursion and the second
-allocation. Not seen on hardware: with these functions run in user space,
-with mocked controllers and random events, making room recursed without
-end before this change, and doesn't with it. Build-tested.
+"net: pse-pd: don't enable a PI again while disabling it" (the first
+Link below) that leaving out the retry alone leaves PIs off for nothing.
+Its review of v2 (the second Link) reports the recursion and the second
+allocation. The recursion was not seen on hardware: with these functions
+run in user space, with mocked controllers and random events, making
+room recursed without end before this change, and doesn't with it.
+
+I tested an earlier version of this change on a switch with two RTL8239
+controllers, whose driver isn't in mainline yet, with OpenWrt's 6.18
+kernel. In that version, the PIs turned off gave back their budget
+before the PI requested its own. The budget was set to 120 W, and a
+test-only change to the driver counted two of the PDs as 75 W each, so
+that only one of them fits. A PI of higher priority turns off only the
+PI whose budget it needs, that PI is powered again once the budget is
+free, and no PI is turned off when that wouldn't make room. The test
+doesn't reach the cases where turning a PI on or off fails, or where a
+PI gives back budget because its request changed. On that kernel, the
+budget is requested from the supply handle that the power domain shares;
+the change for mainline uses that of the PI, and is build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/

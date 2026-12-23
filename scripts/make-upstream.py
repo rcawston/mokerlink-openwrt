@@ -125,6 +125,9 @@ SERIES = {
              'budget.diff'),
             ('3-room.txt', [],
              '837-net-pse-pd-make-room-for-a-PI-without-recursing.patch', 'room.diff'),
+            ('4-share.txt', [],
+             '838-net-pse-pd-offer-freed-budget-to-the-PIs-of-all-controllers.patch',
+             'share.diff'),
         ],
     },
 }

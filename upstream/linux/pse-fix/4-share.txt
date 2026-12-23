@@ -1,0 +1,68 @@
+net: pse-pd: offer freed budget to the PIs of all controllers
+
+PSE controllers on the same supply share its power budget, but one that
+frees budget only retries its own PIs. A PI of another controller that
+waits for power stays off, although there is budget for it now, until
+its own controller retries its PIs: after a disconnection, an admin
+disable or a priority change there. Otherwise its PD has to be plugged
+in again, or the PI disabled and enabled again. This doesn't need
+priorities: a switch with more than one controller on its power supply
+is enough.
+
+I saw this on a switch with two RTL8239 controllers, whose driver isn't
+in mainline yet, on OpenWrt's 6.18 kernel, with the patches before this
+one, the last of them in an earlier version. For the test, the budget
+was set to 120 W, and two cameras were counted as 75 W each. A camera
+that waited on one controller stayed off after the devices on the other
+one were unplugged. The whole budget was free for 86 s, until I plugged
+the camera in again.
+
+The controller that frees the budget can't retry the PIs of the others
+itself, as it holds its own lock then, and would need theirs. Mark the
+power domain and offer its unclaimed budget from a worker, to the PIs of
+all its controllers, from the highest priority. pse_pw_d_mutex keeps the
+PIs in the power domain meanwhile, so their controllers can't be freed.
+
+The worker requests the budget without holding the lock of the
+controller. The regulator core holds the lock of the supply when it
+calls pse_pi_enable() and pse_pi_disable(), which take the lock of the
+controller. Taking the two in the other order can deadlock. pse_isr()
+already takes them in that order, and the worker shouldn't be another
+place that does: it also runs right after an admin disable, when the
+user's next request can already be on its way.
+
+So the worker checks that the PI waits for power, requests its budget,
+and checks again before it enables the PI. If the PI changed meanwhile,
+the worker gives the budget back. It also does so if the power domain
+was marked again meanwhile, and starts again from the highest priority.
+It is marked after a PI that was refused budget has been handled, and
+before budget is freed, so that a pass of the worker that already
+started doesn't give it away while the controller that frees it retries
+its own PIs. A pass that starts just after that still can.
+
+A PI that is refused budget while the worker holds it can turn off PIs
+of lower priority on its own controller. If the worker then gives the
+budget back, that wasn't needed. The worker offers them the budget, but
+their PDs have restarted.
+
+The worker doesn't turn off PIs of lower priority to make room. A PI
+only gets unclaimed budget from it. On events of its own controller, a
+PI can still turn off PIs of lower priority on that controller, as
+before, but never those of another one. So a PI of lower priority can
+now take budget that isn't enough for a PI of higher priority on another
+controller, and that PI can't turn it off later. Before this change,
+that budget could stay unclaimed until enough was freed for the PI of
+higher priority. As a rule, the controller that frees budget still
+serves its own PIs first, whatever their priority.
+
+Move reading the power request of a PI into pse_pi_get_pw_req(), as the
+worker needs it too.
+
+I ran these functions in user space, with two mocked controllers and
+random events, switching at random between the controllers and the
+worker at each lock, budget request and register access. Before this
+change, PIs were left waiting for unclaimed budget. With it, none were,
+as long as register accesses didn't fail and the power limits didn't
+change. Not tested on hardware yet; build-tested.
+
+Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
