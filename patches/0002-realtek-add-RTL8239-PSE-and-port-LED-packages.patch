@@ -10,13 +10,13 @@ kmod-leds-rtl9300-port: RTL9300 switch port LEDs under software control,
 such as PoE status LEDs (drivers/leds/leds-rtl9300-port.c in files-6.18).
 
 diff --git a/package/kernel/linux/modules/pse-pd.mk b/package/kernel/linux/modules/pse-pd.mk
-index 95294fde0f..9e55ec6050 100644
+index 902ff4bbb3..0b3c6685fc 100644
 --- a/package/kernel/linux/modules/pse-pd.mk
 +++ b/package/kernel/linux/modules/pse-pd.mk
-@@ -161,3 +161,29 @@ define KernelPackage/pse-hasivo-hs104/description
+@@ -178,3 +178,29 @@ define KernelPackage/pse-icplus-ip804/description
  endef
  
- $(eval $(call KernelPackage,pse-hasivo-hs104))
+ $(eval $(call KernelPackage,pse-icplus-ip804))
 +
 +define KernelPackage/pse-realtek-rtl8239
 +  SUBMENU:=$(PSE_MENU)

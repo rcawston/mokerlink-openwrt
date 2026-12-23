@@ -104,10 +104,8 @@ port with a PHY, OpenWrt's switch driver used to pass that to phylink,
 which took the link down and straight back up from the PHY state of the
 last poll (the PHYs are polled once a second), so every link loss was
 logged as down, up 14 ms later, and down again within a second.
-`patches/0003-*.patch` makes the driver let phylib read the PHY instead,
-which also reports a new link without waiting for the poll. OpenWrt main
-has it since `906c981d2c3b`; the patch stays until the pinned commit is
-past that.
+Since `906c981d2c3b` the driver lets phylib read the PHY instead, which
+also reports a new link without waiting for the poll.
 
 With that out of the way, a cable plugged in from a device that is
 already up gives one clean link-up: the PHY completes autonegotiation,
@@ -269,8 +267,7 @@ Linux PSE framework, with a power budget:
   loses power goes back to waiting
 - the ports start switched off; netifd switches them on with the `pse`
   device option. board.json gives that option a default of on for
-  lan1-lan7, which netifd reads with this repository's patch to it
-  (`openwrt/package/network/config/netifd/patches/`)
+  lan1-lan7, which netifd reads
 - `ethtool --show-pse lanN` shows the state, class, voltage, power and
   priority, `ethtool --set-pse lanN c33-pse-admin-control disable|enable`
   switches a port and `ethtool --set-pse lanN prio N` sets its priority
@@ -388,10 +385,6 @@ through the driver's sysfs files:
   default would stop the fans there)
 - the critical limit (`tempN_crit` = 100000, `tempN_crit_hyst` = 96000)
   at the chip's power-on value, which the stock firmware keeps
-
-OpenWrt main has `adt747x_fancontrol` since `46309f1396`; the pinned
-OpenWrt commit predates it, so `patches/0000-*` brings main's
-`hwmon_fancontrol` to the build until `OPENWRT_COMMIT` is moved past it.
 
 That is the stock behaviour, with a 2 °C ramp in place of the step at
 65 °C. No daemon is involved: the chip keeps controlling the fans if the

@@ -21,7 +21,7 @@ As of 22 December 2026:
 | PSE core fixes (`pse-fix`, five patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds four: no second budget for a powered port, turning off ports of lower priority without the recursion that can overflow the stack, power freed on one controller for the ports that wait on another, and an error instead of success when a port fails to switch off. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; tested on the switch with the 6.18 kernel, except for the last one, which is only tested with a simulated controller; not sent yet: net-next is closed until early January. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December for the same bug as v2 is withdrawn in favour of this series |
 | PSE core fixes | OpenWrt, generic pending patches | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994) has v3, before it is on netdev. The Si3474 change of [openwrt/openwrt#27545](https://github.com/openwrt/openwrt/pull/27545) must be merged first; that PR also has a copy of the first patch, and only one copy can go in |
 | PSE priorities across controllers | netdev | planned after v3: turning off ports of lower priority on the other chip |
-| switch link change fix | OpenWrt | [openwrt/openwrt#25995](https://github.com/openwrt/openwrt/pull/25995), merged on 21 October 2026 (`906c981d2c3b`) after the update Markus Stockhausen asked for: the MAC link change stays for ports with in-band status, and the interrupt handler doesn't look at the PHY of an SFP module. `patches/0003-*` goes when `OPENWRT_COMMIT` is moved past it |
+| switch link change fix | OpenWrt | [openwrt/openwrt#25995](https://github.com/openwrt/openwrt/pull/25995), merged on 21 October 2026 (`906c981d2c3b`) after the update Markus Stockhausen asked for: the MAC link change stays for ports with in-band status, and the interrupt handler doesn't look at the PHY of an SFP module |
 | RTL9300 port LEDs (`leds`) | linux-leds | [sent and withdrawn](https://lore.kernel.org/all/20261018194339.132-1-ross@r-sc.ca/): Andrew Lunn asked for port LEDs in the switch driver's port nodes, and Markus Stockhausen, who keeps OpenWrt's RTL930x switch driver, has no time to take it upstream yet |
 | PoE LEDs in OpenWrt | OpenWrt | through [openwrt/openwrt#25341](https://github.com/openwrt/openwrt/pull/25341) (software-controlled LEDs in the realtek switch driver), tested on this board; the board's LED nodes follow once it is merged |
 | shared-SCL I²C (`i2c`) | linux-i2c | [sent and withdrawn](https://lore.kernel.org/all/20261018194315.945-1-ross@r-sc.ca/): `i2c-gpio` does it |
@@ -37,10 +37,10 @@ As of 22 December 2026:
 | RTL8239 PSE: binding, driver | `realtek: add Realtek RTL8239 PSE driver` (`831-*`, `kmod-pse-realtek-rtl8239`) | `pse` series: net-next, netdev |
 | RTL9300 port LEDs: binding, switch binding, driver | not in the board pull request: the PoE LEDs follow with openwrt/openwrt#25341's software-controlled LEDs in the switch driver. This repository's own build keeps `832-*` and `kmod-leds-rtl9300-port` until then | `leds` series: leds tree, linux-leds (the switch binding patch also to netdev); withdrawn, see the status |
 | PSE LED trigger names in `leds/common.yaml` | not needed | `pse-led-triggers`: with the PSE LED trigger series |
-| board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in OpenWrt as `80a409022c`; netifd itself: `device: add a board.json default for the pse option`, merged in [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97) (`netifd TREE`) | none |
+| board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default`, in OpenWrt as `80a409022c`; netifd itself: `device: add a board.json default for the pse option`, merged in [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97) | none |
 | the device | `realtek: rtl930x: add support for MokerLink POE-10G07110GSM` | none |
 | PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing, PIs of all controllers on a supply get budget freed on one of them, and a disable that failed is reported | this repository's `835-*` to `839-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
-| link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change` (`patches/0003-*`, a patch to OpenWrt's own driver), a separate pull request (`openwrt TREE dsa-fix`) | none |
+| link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change`, in OpenWrt as `906c981d2c3b` | none |
 
 Not submitted: the `mokerlink-*` tools and the first-boot defaults in
 `files/`.
@@ -50,7 +50,7 @@ Not submitted: the `mokerlink-*` tools and the first-boot defaults in
 With the PoE supply in the device tree, the ports start switched off until
 netifd's `pse` device option switches them on. OpenWrt had no board
 default for that option (`ucidef_set_poe` belongs to the `realtek-poe`
-package), so this repository adds one, in three parts:
+package), so this work added one, in three parts:
 
 - netifd reads a default for `pse` from board.json's `network_device`, as
   it does for `gro` and the DSA conduit. A `pse` option in the port's UCI
@@ -58,11 +58,8 @@ package), so this repository adds one, in three parts:
   default. The default is filled in where netifd parses a device's UCI
   settings, so that it applies again when a change to the section
   restarts the device, and when a device without a section is claimed.
-  The build carries it as a patch to OpenWrt's netifd package. netifd
-  has it since openwrt/netifd#97 (`06fc90458560`); the patch goes once
-  OpenWrt's netifd package is bumped past that and the pinned OpenWrt
-  commit includes the bump.
-- base-files gets `ucidef_set_network_device_pse PORT 0|1`. It writes a
+  netifd has it since openwrt/netifd#97 (`06fc90458560`).
+- base-files has `ucidef_set_network_device_pse PORT 0|1`. It writes a
   JSON boolean, which netifd's typed lookup needs; the existing
   `ucidef_set_network_device_gro` writes a string, so netifd never applies
   a GRO default given that way (nothing in the tree uses it).
@@ -90,9 +87,7 @@ on the Plasma Cloud ESX28/PSX28 and the Horaco ZX-SWTGW2C48NS, once for
 each of the three outputs: the stock behaviour (all outputs following the
 hottest sensor, 50 % up to 64 °C, full speed from 66 °C), the fans kept
 at 50 % below the start temperature rather than off, and the critical
-limit at the chip's power-on value. The pinned OpenWrt commit predates
-that function, so `patches/0000-*` backports it for this repository's
-build only.
+limit at the chip's power-on value.
 The device tree can't express any of this: the adt7475 binding allows a
 start duty only in a deprecated form.
 
@@ -179,16 +174,16 @@ and test builds need Linux, such as WSL2.
 One pull request per branch, each from main:
 
 ```sh
-for pr in dsa-fix pse-fix board; do
+for pr in pse-fix board; do
 	git -C ~/openwrt checkout -B mokerlink-$pr origin/main
 	scripts/make-upstream.py openwrt ~/openwrt $pr --signoff
 done
 # the commits on the branches, the patches in build/upstream/openwrt/PR
 ```
 
-The board and the switch driver fix change OpenWrt's own files. Their
-patches are made against the pinned commit and applied with a three-way
-merge, so they follow main unless someone changed the same lines. The PSE
+The board changes OpenWrt's own files. Its patches are made against the
+pinned commit and applied with a three-way merge, so they follow main
+unless someone changed the same lines. The PSE
 core fixes become `899-*`, after the PSE series they apply on top of; once
 they are on netdev, make the branch again with `--link
 https://lore.kernel.org/...` so that the pending patches link to them. Push
@@ -198,24 +193,6 @@ description, OpenWrt's CI builds the board pull request's images and
 comments with the result. The commit author's address should be one of
 your GitHub account's, which OpenWrt's formalities check warns about
 otherwise.
-
-### netifd
-
-The board.json default for the `pse` option, on a branch of a netifd
-checkout (the build's patch is made against the version OpenWrt's netifd
-package pins, and applied with a three-way merge):
-
-```sh
-git clone https://github.com/openwrt/netifd.git ~/netifd
-git -C ~/netifd checkout -B pse-board-default origin/master
-scripts/make-upstream.py netifd ~/netifd --signoff
-# the commit on the branch, the patch in build/upstream/netifd
-```
-
-Push the branch to your fork of openwrt/netifd and open the pull request
-there, mentioning Carlo Szelinsky, who added netifd's PSE options, and
-Robert Marko, who merged them. This is done: it is openwrt/netifd#97,
-merged on 20 October 2026.
 
 ### Linux
 

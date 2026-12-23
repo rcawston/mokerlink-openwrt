@@ -1,16 +1,16 @@
 diff --git a/target/linux/realtek/base-files/etc/board.d/02_network b/target/linux/realtek/base-files/etc/board.d/02_network
-index b090ff269c..17307405c6 100644
+index ceb0599b8c..7442d8cd43 100644
 --- a/target/linux/realtek/base-files/etc/board.d/02_network
 +++ b/target/linux/realtek/base-files/etc/board.d/02_network
-@@ -124,6 +124,7 @@ realtek_setup_macs()
- 	hasivo,s1300wp-8xgt-4s-plus|\
+@@ -290,6 +290,7 @@ realtek_setup_macs()
+ 	hasivo,s5800w-24gt-6s-plus|\
  	hasivo,s600wp-5gt-2s-plus|\
  	mokerlink,10gt080m|\
 +	mokerlink,poe-10g07110gsm|\
  	tplink,tl-st1008f-v2|\
+ 	xikestor,sks8300-12x-v2|\
  	zyxel,xgs1010-12-a1|\
- 	zyxel,xgs1010-12-b1)
-@@ -241,6 +242,13 @@ realtek_setup_poe()
+@@ -369,6 +370,13 @@ realtek_setup_poe()
  				lan22 lan21 lan20 lan19 lan18 lan17 lan32 lan31 lan30 lan29 lan28 lan27 lan26 lan25 lan40 lan39 lan38 lan37
  				lan36 lan35 lan34 lan33 lan48 lan47 lan46 lan45 lan44 lan43 lan42 lan41"
  		;;
@@ -25,12 +25,12 @@ index b090ff269c..17307405c6 100644
  		ucidef_set_poe 240 "$(filter_port_list "$lan_list" "lan9 lan10")"
  		;;
 diff --git a/target/linux/realtek/base-files/etc/init.d/hwmon_fancontrol b/target/linux/realtek/base-files/etc/init.d/hwmon_fancontrol
-index 6c5a2db15a..a57e307f23 100644
+index 45b063f33d..7b665a8a15 100755
 --- a/target/linux/realtek/base-files/etc/init.d/hwmon_fancontrol
 +++ b/target/linux/realtek/base-files/etc/init.d/hwmon_fancontrol
-@@ -175,5 +175,14 @@ boot() {
- 	linksys,lgs328mpc-v2)
- 		linksys_lgs328mpc_v2
+@@ -260,6 +260,15 @@ boot() {
+ 	linksys,lgs352mpc-v2)
+ 		linksys_lgs352c
  		;;
 +	mokerlink,poe-10g07110gsm)
 +		# As the stock firmware runs the fans: duty 128 (50 %), also below
@@ -41,13 +41,14 @@ index 6c5a2db15a..a57e307f23 100644
 +		adt747x_fancontrol 2 128 64000 66000 100000 96000 1
 +		adt747x_fancontrol 3 128 64000 66000 100000 96000 1
 +		;;
- 	esac
- }
+ 	plasmacloud,esx28|\
+ 	plasmacloud,psx28)
+ 		# Lowest speed at 50 C, full speed at 70 C; critical at 80 C, as
 diff --git a/target/linux/realtek/image/rtl930x.mk b/target/linux/realtek/image/rtl930x.mk
-index dd86aded84..e7d2c16201 100644
+index d7300adf34..6f024cf51d 100644
 --- a/target/linux/realtek/image/rtl930x.mk
 +++ b/target/linux/realtek/image/rtl930x.mk
-@@ -232,6 +232,28 @@ define Device/mokerlink_2g080gm
+@@ -329,6 +329,28 @@ define Device/mokerlink_2g080gm
  endef
  TARGET_DEVICES += mokerlink_2g080gm
  

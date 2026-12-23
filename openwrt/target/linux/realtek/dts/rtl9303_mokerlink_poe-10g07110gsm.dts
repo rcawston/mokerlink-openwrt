@@ -61,7 +61,7 @@
 	 */
 	led_set {
 		compatible = "realtek,rtl9300-leds";
-		realtek,led-mode = <RTL93XX_LED_MODE_BI_COLOR_SCAN>;
+		realtek,led-mode = <RTL_LED_MODE_BI_COLOR_SCAN>;
 
 		led_set0 = <RTL93XX_LED_SET_NONE
 			    (RTL93XX_LED_SET_10G | RTL93XX_LED_SET_LINK | RTL93XX_LED_SET_ACT)
