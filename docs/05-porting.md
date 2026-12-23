@@ -278,7 +278,8 @@ Linux PSE framework, with a power budget:
   of the `poe` regulator is the power allotted
 - the firmware image is loaded at probe if it is installed, and looked for
   again every 30 s otherwise; the driver also reloads it if a chip stops
-  running it
+  running it and switches its ports on again. `mokerlink-hw-test` checks
+  this by resetting the chip of ports 1-3 (`0x1a` = `0x3f`)
 
 Without the supply in the device tree, the driver runs the chips as the
 stock firmware does: all ports in auto mode from probe, and the chips

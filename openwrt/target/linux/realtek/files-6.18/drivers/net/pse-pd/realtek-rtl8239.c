@@ -105,6 +105,7 @@ struct rtl8239_priv {
 	unsigned long next_fw_check;
 	unsigned long delivering;	/* PIs delivering at the last poll */
 	unsigned long poll_failed;	/* PIs whose last poll failed */
+	unsigned long restore;		/* PIs to restore after a firmware load */
 	u8 chip_type;
 
 	/* Budget mode, see the top of the file */
@@ -264,9 +265,11 @@ static int rtl8239_pi_disable(struct pse_controller_dev *pcdev, int id)
 	/*
 	 * Off already, as when the core disables a port that was reported as
 	 * disconnected. This must not fail then, as the core would keep the
-	 * budget of the port.
+	 * budget of the port. A port the core has not switched on can still
+	 * deliver power from before the driver was bound.
 	 */
-	if (!test_bit(id, &priv->switched_on) && !test_bit(id, &priv->lost))
+	if (!test_bit(id, &priv->switched_on) && !test_bit(id, &priv->lost) &&
+	    !test_bit(id, &priv->delivering))
 		return 0;
 
 	ret = rtl8239_pi_switch_off(priv, id);
@@ -605,13 +608,13 @@ static bool rtl8239_get_fw(struct rtl8239_priv *priv)
 
 /*
  * Every RTL8239_FW_CHECK_INTERVAL: load the firmware once it has been
- * installed, or reload it if the chip stopped running it, then restore the
- * PIs, which the reload switched off. In budget mode the polling does that.
+ * installed, or reload it if the chip stopped running it. This can switch
+ * the PIs off even when the load fails; the polling restores them.
  */
 static void rtl8239_fw_watchdog(struct rtl8239_priv *priv)
 {
 	struct pse_controller_dev *pcdev = &priv->pcdev;
-	int ret, i;
+	int ret;
 
 	if (time_before(jiffies, priv->next_fw_check))
 		return;
@@ -628,12 +631,34 @@ static void rtl8239_fw_watchdog(struct rtl8239_priv *priv)
 		dev_warn(pcdev->dev, "firmware stopped (status 0x%02x), reloading\n", ret);
 	}
 
-	if (rtl8239_fw_load(priv) || priv->budget)
-		return;
+	priv->restore = GENMASK(RTL8239_MAX_CHANS - 1, 0);
+	rtl8239_fw_load(priv);
+}
 
-	for (i = 0; i < pcdev->nr_lines; i++)
-		if (pcdev->pi[i].admin_state_enabled)
-			rtl8239_pi_set_mode(priv, i, RTL8239_OP_MODE_AUTO);
+/*
+ * Without a budget: put a PI back in auto mode after a firmware load, unless
+ * it is disabled. This waits until the firmware runs, as it can still start
+ * after a load that was given up. On an error it is tried again at the next
+ * poll.
+ */
+static int rtl8239_pi_restore(struct rtl8239_priv *priv, int id)
+{
+	int ret;
+
+	ret = rtl8239_read(priv, 0, RTL8239_REG_FW_STATUS);
+	if (ret < 0)
+		return ret;
+	if (!(ret & RTL8239_FW_RUNNING))
+		return 0;
+
+	if (priv->pcdev.pi[id].admin_state_enabled) {
+		ret = rtl8239_pi_set_mode(priv, id, RTL8239_OP_MODE_AUTO);
+		if (ret)
+			return ret;
+	}
+	__clear_bit(id, &priv->restore);
+
+	return 0;
 }
 
 /* Operating mode of the PI's first channel */
@@ -673,8 +698,8 @@ static int rtl8239_pi_pd_found(struct rtl8239_priv *priv, int id, u8 *pd_class)
  * PD gone (disconnection). A port the core switched on that stops being
  * powered, because the PD went away or the chip switched it off, or that is
  * not powered in time, goes back to waiting and is reported as disconnected;
- * a PD still there is then found again. So does a port that failed to switch
- * on or off, once it is off: the core doesn't try again by itself.
+ * a PD still there is then found again. The same goes for a port that failed
+ * to switch on or off, once it is off: the core doesn't try again by itself.
  */
 static int rtl8239_pi_budget_event(struct rtl8239_priv *priv, int id,
 				   bool enabled, bool delivering,
@@ -779,6 +804,8 @@ static int rtl8239_map_event(int irq, struct pse_controller_dev *pcdev,
 		if (!ret && priv->budget)
 			ret = rtl8239_pi_budget_event(priv, i, enabled,
 						      delivering, &event);
+		else if (!ret && test_bit(i, &priv->restore))
+			ret = rtl8239_pi_restore(priv, i);
 		if (ret) {
 			if (!__test_and_set_bit(i, &priv->poll_failed))
 				dev_warn(pcdev->dev, "PI %d: polling failed: %d\n",

@@ -10,7 +10,8 @@
 #      port, and all PoE LEDs switched on and off by hand
 #   3. PoE with the budget: a PD on port 1 gets power once its class fits
 #      and its PoE LED lights, the budget follows it through switching the
-#      port off and on and unplugging it, and port priorities can be set
+#      port off and on and unplugging it, port priorities can be set, and
+#      it gets power again after a reset of its PoE controller
 #   4. optionally, an 802.3bt PD (class 5-8) on port 5: the class the chip
 #      reports before and after powering it
 #   5. optionally, the fans in the ADT7476's automatic mode: 50 % now, and
@@ -110,6 +111,8 @@ link_msgs() { # port since: kernel link messages of the port after uptime "since
 		index($0, p) { t = substr($0, 2, index($0, "]") - 2) + 0; if (t >= s) print }'
 }
 
+fw_loads() { dmesg | grep -c 'rtl8239.*firmware running'; }
+
 uptime_s() { cut -d. -f1 /proc/uptime; }
 
 adt7476() { # hwmon directory of the fan controller
@@ -182,7 +185,7 @@ if [ ! -f "$FW_DST" ] && [ -f "$FW_SRC" ]; then
 	cp "$FW_SRC" "$FW_DST"
 	say "installed $FW_DST, waiting up to 90 s for the driver to load it"
 	t=0
-	while [ "$(dmesg | grep -c 'rtl8239.*firmware running')" -lt 2 ] && [ $t -lt 90 ]; do
+	while [ "$(fw_loads)" -lt 2 ] && [ $t -lt 90 ]; do
 		sleep 5
 		t=$((t + 5))
 	done
@@ -251,6 +254,23 @@ if ask "Plug the PoE device into port 1"; then
 	run ethtool --set-pse lan1 prio 5
 	run ethtool --show-pse lan1
 	run ethtool --set-pse lan1 prio 0
+
+	# This stops the PoE firmware, which the driver checks every 30 s
+	say "resetting the PoE controller of ports 1-3, port 1 is without power for up to 45 s"
+	n=$(fw_loads)
+	i2cset -f -y "$BUS" 0x22 0x1a 0x3f
+	say "  firmware status 0x$(rd 0x22 0xec) (without bit 0x20 expected)"
+	t=0
+	while [ "$(fw_loads)" -le "$n" ] && [ $t -lt 45 ]; do
+		sleep 1
+		t=$((t + 1))
+	done
+	say "  $(($(fw_loads) - n)) reload after $t s (1 expected)"
+	say "  firmware status 0x$(rd 0x22 0xec), other controller 0x$(rd 0x20 0xec) (both with bit 0x20 expected)"
+	wait_status lan1 delivering 30
+	budget "the same as before"
+	regs 0x22
+	run sh -c "dmesg | grep -i rtl8239 | tail -6"
 
 	if ask "Unplug the PoE device from port 1, wait 5 s"; then
 		wait_status lan1 searching 10
