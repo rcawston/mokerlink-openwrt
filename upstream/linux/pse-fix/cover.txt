@@ -46,7 +46,8 @@ Not fixed here:
   priority on its own controller, and only on events of that controller.
   The worker of patch 4 only gives out budget that is unclaimed. A PI of
   lower priority can get it when it isn't enough for one of higher
-  priority on another controller, which can't turn that PI off later.
+  priority on another controller, or while the PD of that one restarts,
+  and that one can't turn it off later.
   Making room across controllers needs more than that, so I left it for
   a separate series.
 - Setting the power limit of a PI with ethtool can free budget, but no PI
@@ -74,39 +75,47 @@ accesses failed. Without failures or limit changes, no PI was left
 waiting for budget that was unclaimed, or, with one controller, that it
 could get from PIs of lower priority.
 
-Patch 1 was tested as v2 on a switch with two RTL8239 controllers. The
-first three patches were tested together on the same switch, with an
-earlier version of patch 3 in which the PIs turned off gave back their
-budget before the PI requested its own, on OpenWrt's 6.18 kernel. Apart
-from that, the patches for 6.18 differ from this series only in context
-and in the supply handle used for the budget: that of the power domain,
-instead of that of the PI. The budget was set to 120 W, with three class
-4 PDs: an access point, and two cameras that a test-only change to the
-driver counted as 75 W each, so that only one of them fits. With all
-three on one controller:
+Patch 1 was tested as v2 on a switch with two RTL8239 controllers. All
+four patches were tested together on the same switch, on OpenWrt's 6.18
+kernel. The patches for 6.18 differ from this series only in context and
+in the supply handle used for the budget: that of the power domain,
+instead of that of the PI. This series itself is build-tested. The
+budget was set to 120 W, with three class 4 PDs: an access point, and
+two cameras that a test-only change to the driver counted as 75 W each,
+so that only one of them fits. The RTL8239 driver in that build is the
+one in OpenWrt's pull request 26042, plus fixes for failed register
+accesses, for a port that has power without budget, and for a class read
+while the chip still detects the PD.
 
-- A camera of higher priority turns the other camera off, and that one
-  gets its power back when the first is unplugged. The access point stays
-  on, although its priority is the lowest: the budget of the camera is
-  enough.
+With the access point and one camera on one controller, the other camera
+on the other controller, and the same priority for all:
+
+- The second camera waits, and nothing is turned off for it.
+- It gets power when the first one is turned off with an admin disable.
+- After an admin enable, the first camera waits. It gets power when the
+  second one is unplugged.
+
+With all three on one controller, and the lowest priority for the access
+point:
+
+- A camera of higher priority turns the other camera off, when it is
+  plugged in, on an admin enable and on a priority change. The access
+  point stays on: the budget of the camera is enough.
+- An admin disable of that camera holds, and the other one gets its
+  power back.
 - A camera of lower priority than the other waits. Nothing is turned off
-  for it, not even the access point, which has the lowest priority: its
-  30 W wouldn't make enough room. The camera gets power when the other
-  one is unplugged.
+  for it, not even the access point: its 30 W wouldn't make enough room.
 - With all of them unplugged, the allocated budget is back to 0.
 
-In other setups:
+Before that, a longer test of the first three patches passed, with an
+earlier version of patch 3 in which the PIs turned off gave back their
+budget before the PI requested its own. Without patch 4, the camera that
+waited on the other controller stayed off for 86 s with the whole budget
+free, until I plugged it in again.
 
-- With one camera, an admin disable holds, the allocated budget is back
-  to 0, and the camera gets power again after an admin enable. I repeated
-  that three times.
-- With the access point and one camera on the other controller, the
-  second camera waits. It stayed off for 86 s with the whole budget free
-  after those two were unplugged, until I plugged it in again. That is
-  what patch 4 changes.
-
-That test doesn't reach the cases that patch 2 fixes. Of patch 3, it
-doesn't reach those where turning a PI on or off fails, or where a PI
-gives back budget because its request changed. Patch 4 is not tested on
-hardware yet. I didn't try to reproduce the recursion on the switch
-without patch 3. Kory, a test on a TPS23881 would be welcome.
+These tests don't reach the cases that patch 2 fixes. Of patch 3, they
+don't reach those where turning a PI on or off fails, or where a PI
+gives back budget because its request changed. They aren't aimed at the
+cases where the worker of patch 4 gives budget back. I didn't try to
+reproduce the recursion on the switch without patch 3. Kory, a test on a
+TPS23881 would be welcome.

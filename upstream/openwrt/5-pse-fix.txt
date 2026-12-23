@@ -1,24 +1,32 @@
-generic: pse-pd: don't enable a PI again while disabling it
+generic: pse-pd: fix static power budget handling
 
-With software power control, disabling a PSE PI retries the power
-delivery of the PIs waiting for power in its power domain, and the PI
-being disabled is still one of them, so it is enabled again right away.
-An admin disable of a port with a PD keeps the port powered, and every
-disable and every unplug leaks budget in the power domain. This affects
-the PSE drivers with the static budget strategy, such as the TPS23881.
+With software power control, the PSE core can power ports that should be
+off, and miscounts a static power budget:
 
-A port that is powered already can also get its budget a second time, and
-with port priorities, making room for a port can recurse until the stack
-overflows. When PSE controllers share a power supply, a port that waits
-for power on one of them doesn't get what is freed on another.
+- Disabling a port with a PD powers it again right away, as it still
+  counts as waiting for power when the waiting ports are retried. With a
+  static budget, every disable and every unplug leaks budget.
+- A port that is powered already can get its budget a second time.
+- With priorities set, making room for a port can recurse until the
+  kernel stack overflows, or powers the ports turned off for it again.
+- When PSE controllers share a power supply, a port that waits for power
+  on one of them doesn't get what is freed on another.
 
-Add the four fixes sent to netdev as pending patches, after the PSE poll
-helper and LED trigger series that they apply on top of.
+The first one also affects the Si3474 when its interrupt is used. With a
+static budget, it and the recursion need a driver that still reports the
+class of a port that was just turned off, as that of the RTL8239 does. By
+its datasheet the TPS23881 clears the class, so it shouldn't show them.
+
+Add a pending patch for each, after the PSE poll helper and LED trigger
+series that they apply on top of. The first one was sent to netdev as v2:
+https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/
+The other three are new in v3, which is still to be sent.
 
 Tested on a MokerLink POE-10G07110GSM, with two Realtek RTL8239 PSE
-controllers and a small budget: a disabled port stays off, the allocated
-budget is back to 0 after a disable and after an unplug, and a port of
-higher priority turns off only the port whose power it needs, which gets
-it back later. That was with an earlier version of the third fix. The
-test doesn't reach the cases of the second one, and the fourth is only
-build-tested.
+controllers, whose driver isn't in OpenWrt yet. The budget was set to
+120 W, and a test-only change counted two of the three class 4 PDs as
+75 W each. A disabled port stays off, and the allocated budget is back to
+0 with everything unplugged. A port of higher priority turns off only the
+port whose power it needs, which gets it back when the first one is
+disabled. A port that waits on one controller gets the power freed on the
+other. The test doesn't reach the cases of the second fix.

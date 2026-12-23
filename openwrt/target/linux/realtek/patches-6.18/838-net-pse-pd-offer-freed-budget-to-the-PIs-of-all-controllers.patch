@@ -53,8 +53,11 @@ before, but never those of another one. So a PI of lower priority can
 now take budget that isn't enough for a PI of higher priority on another
 controller, and that PI can't turn it off later. Before this change,
 that budget could stay unclaimed until enough was freed for the PI of
-higher priority. As a rule, the controller that frees budget still
-serves its own PIs first, whatever their priority.
+higher priority. A PI that already had power can lose its place the same
+way: when its PD restarts and is reported as disconnected, the budget
+can go to a PI on another controller before the PD is classified again.
+As a rule, the controller that frees budget still serves its own PIs
+first, whatever their priority.
 
 Move reading the power request of a PI into pse_pi_get_pw_req(), as the
 worker needs it too.
@@ -64,7 +67,14 @@ random events, switching at random between the controllers and the
 worker at each lock, budget request and register access. Before this
 change, PIs were left waiting for unclaimed budget. With it, none were,
 as long as register accesses didn't fail and the power limits didn't
-change. Not tested on hardware yet; build-tested.
+change.
+
+On the switch, with the same budget, a camera that waits on one
+controller now gets power within three seconds when the camera on the
+other one is turned off with an admin disable. In the other direction,
+it does when that camera is unplugged. The test isn't aimed at the cases
+where the worker gives budget back. The change for mainline is
+build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 ---
@@ -90,7 +100,7 @@ index 3cd7b2a..86412bc 100644
  };
  
  static int of_load_single_pse_pi_pairset(struct device_node *node,
-@@ -427,6 +432,24 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -427,6 +432,24 @@ static int _pse_pi_delivery_power_sw_pw_
  					     int id, bool *retry,
  					     struct netlink_ext_ack *extack);
  
@@ -115,7 +125,7 @@ index 3cd7b2a..86412bc 100644
  /**
   * pse_pw_d_retry_power_delivery - Retry power delivery for pending ports in a
   *				   PSE power domain
-@@ -436,14 +459,16 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -436,14 +459,16 @@ static int _pse_pi_delivery_power_sw_pw_
   * Scans the ports of this PSE controller in the specified power domain, from
   * the highest priority (lowest value) to the lowest, and attempts to enable
   * power delivery to any ports that have admin enable state set but don't yet
@@ -135,7 +145,7 @@ index 3cd7b2a..86412bc 100644
   */
  static void pse_pw_d_retry_power_delivery(struct pse_controller_dev *pcdev,
  					  struct pse_power_domain *pw_d)
-@@ -465,6 +490,8 @@ static void pse_pw_d_retry_power_delivery(struct pse_controller_dev *pcdev,
+@@ -465,6 +490,8 @@ static void pse_pw_d_retry_power_deliver
  							  &extack);
  		}
  	}
@@ -144,7 +154,7 @@ index 3cd7b2a..86412bc 100644
  }
  
  /**
-@@ -534,6 +561,11 @@ static void pse_pi_deallocate_pw_budget(struct pse_pi *pi, int pw_keep)
+@@ -534,6 +561,11 @@ static void pse_pi_deallocate_pw_budget(
  	if (!pi->pw_d || pi->pw_allocated_mW <= pw_keep)
  		return;
  
@@ -156,11 +166,10 @@ index 3cd7b2a..86412bc 100644
  	regulator_free_power_budget(pi->pw_d->supply,
  				    pi->pw_allocated_mW - pw_keep);
  	pi->pw_allocated_mW = pw_keep;
-@@ -894,6 +926,34 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
- 	return 0;
+@@ -895,6 +927,34 @@ static int pse_pi_allocate_pw_budget(str
  }
  
-+/**
+ /**
 + * pse_pi_get_pw_req - Get the power request of a PI, limited to its power limit
 + * @pcdev: a pointer to the PSE
 + * @id: index of the PSE PI
@@ -188,10 +197,11 @@ index 3cd7b2a..86412bc 100644
 +	return min(pw_req, pw_limit);
 +}
 +
- /**
++/**
   * _pse_pi_delivery_power_sw_pw_ctrl - Enable PSE PI in case of software power
   *				       control. Assumes the PSE lock has been
-@@ -934,23 +994,9 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+  *				       acquired.
+@@ -934,23 +994,9 @@ static int _pse_pi_delivery_power_sw_pw_
  	if (pi->pw_allocated_mW && pse_pi_is_hw_enabled(pcdev, id))
  		return 0;
  
@@ -351,7 +361,7 @@ index 3cd7b2a..86412bc 100644
  #if IS_ENABLED(CONFIG_LEDS_TRIGGERS)
  /**
   * pse_pi_get_states - Fetch current delivering/enabled/fault state for a PI
-@@ -1459,6 +1627,9 @@ static void pse_flush_pw_ds(struct pse_controller_dev *pcdev)
+@@ -1459,6 +1627,9 @@ static void pse_flush_pw_ds(struct pse_c
  		if (!pw_d)
  			continue;
  
@@ -361,7 +371,7 @@ index 3cd7b2a..86412bc 100644
  		kref_put_mutex(&pw_d->refcnt, __pse_pw_d_release,
  			       &pse_pw_d_mutex);
  	}
-@@ -1525,6 +1696,7 @@ static int pse_register_pw_ds(struct pse_controller_dev *pcdev)
+@@ -1525,6 +1696,7 @@ static int pse_register_pw_ds(struct pse
  		}
  		if (present) {
  			kref_get(&pw_d->refcnt);
@@ -369,7 +379,7 @@ index 3cd7b2a..86412bc 100644
  			continue;
  		}
  
-@@ -1547,11 +1719,16 @@ static int pse_register_pw_ds(struct pse_controller_dev *pcdev)
+@@ -1547,11 +1719,16 @@ static int pse_register_pw_ds(struct pse
  		else
  			pw_d->budget_eval_strategy = PSE_BUDGET_EVAL_STRAT_DISABLED;
  		kref_init(&pw_d->refcnt);

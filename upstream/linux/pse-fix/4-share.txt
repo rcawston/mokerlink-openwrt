@@ -52,8 +52,11 @@ before, but never those of another one. So a PI of lower priority can
 now take budget that isn't enough for a PI of higher priority on another
 controller, and that PI can't turn it off later. Before this change,
 that budget could stay unclaimed until enough was freed for the PI of
-higher priority. As a rule, the controller that frees budget still
-serves its own PIs first, whatever their priority.
+higher priority. A PI that already had power can lose its place the same
+way: when its PD restarts and is reported as disconnected, the budget
+can go to a PI on another controller before the PD is classified again.
+As a rule, the controller that frees budget still serves its own PIs
+first, whatever their priority.
 
 Move reading the power request of a PI into pse_pi_get_pw_req(), as the
 worker needs it too.
@@ -63,6 +66,13 @@ random events, switching at random between the controllers and the
 worker at each lock, budget request and register access. Before this
 change, PIs were left waiting for unclaimed budget. With it, none were,
 as long as register accesses didn't fail and the power limits didn't
-change. Not tested on hardware yet; build-tested.
+change.
+
+On the switch, with the same budget, a camera that waits on one
+controller now gets power within three seconds when the camera on the
+other one is turned off with an admin disable. In the other direction,
+it does when that camera is unplugged. The test isn't aimed at the cases
+where the worker gives budget back. The change for mainline is
+build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")

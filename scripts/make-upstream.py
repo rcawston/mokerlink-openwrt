@@ -66,6 +66,8 @@ BASE_FILES_PATCH = os.path.join(REPO, 'patches/0004-base-files-add-a-uci-default
 NETIFD_PATCH = os.path.join(REPO, 'openwrt/package/network/config/netifd/patches/'
                             '100-device-add-a-board.json-default-for-the-pse-option.patch')
 PSE_FIX_NUMBER = '899'
+# What netdev has so far, by the index of the patch; --link replaces it
+PSE_FIX_SENT = {0: 'https://patch.msgid.link/20261019220835.613-1-ross@r-sc.ca'}
 DTS = 'target/linux/realtek/dts/rtl9303_mokerlink_poe-10g07110gsm.dts'
 
 PSE_YAML = 'Documentation/devicetree/bindings/net/pse-pd/realtek,rtl8239.yaml'
@@ -250,8 +252,9 @@ def openwrt_patch_text(args, series, i, n):
     """one kernel patch of SERIES, with OpenWrt's kernel context"""
     msgfile, files, hookpatch, _ = SERIES[series]['patches'][i]
     subject, body = message(os.path.join(UPSTREAM, 'linux', series, msgfile))
-    if series == 'pse-fix' and args.link:
-        body += f'\nLink: {args.link}'   # after the Fixes tag that ends it
+    link = args.link or PSE_FIX_SENT.get(i)
+    if series == 'pse-fix' and link:
+        body += f'\nLink: {link}'   # after the Fixes tag that ends it
     diff = ''.join(new_file_diff(p) for p in files)
     if hookpatch:
         diff += openwrt_hunks(hookpatch)

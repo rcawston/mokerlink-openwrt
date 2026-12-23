@@ -80,18 +80,19 @@ allocation. The recursion was not seen on hardware: with these functions
 run in user space, with mocked controllers and random events, making
 room recursed without end before this change, and doesn't with it.
 
-I tested an earlier version of this change on a switch with two RTL8239
-controllers, whose driver isn't in mainline yet, with OpenWrt's 6.18
-kernel. In that version, the PIs turned off gave back their budget
-before the PI requested its own. The budget was set to 120 W, and a
-test-only change to the driver counted two of the PDs as 75 W each, so
-that only one of them fits. A PI of higher priority turns off only the
-PI whose budget it needs, that PI is powered again once the budget is
-free, and no PI is turned off when that wouldn't make room. The test
-doesn't reach the cases where turning a PI on or off fails, or where a
-PI gives back budget because its request changed. On that kernel, the
-budget is requested from the supply handle that the power domain shares;
-the change for mainline uses that of the PI, and is build-tested.
+I tested this change and the next one together on a switch with two
+RTL8239 controllers, whose driver isn't in mainline yet, with OpenWrt's
+6.18 kernel. The budget was set to 120 W, and a test-only change to the
+driver counted two of the three PDs, all of class 4, as 75 W each, so
+that only one of the two fits. A PI of higher priority turns off only
+the PI whose budget it needs, when its PD is plugged in, on an admin
+enable and on a priority change. That PI is powered again once the
+budget is free, and no PI is turned off when that wouldn't make room.
+The test doesn't reach the cases where turning a PI on or off fails, or
+where a PI gives back budget because its request changed. On that
+kernel, the budget is requested from the supply handle that the power
+domain shares; the change for mainline uses that of the PI, and is
+build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/
@@ -101,7 +102,7 @@ diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
 index 313f40e..3cd7b2a 100644
 --- a/drivers/net/pse-pd/pse_core.c
 +++ b/drivers/net/pse-pd/pse_core.c
-@@ -424,7 +424,7 @@ pse_pi_is_admin_enable_pending(struct pse_controller_dev *pcdev, int id)
+@@ -424,7 +424,7 @@ pse_pi_is_admin_enable_pending(struct ps
  }
  
  static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
@@ -110,7 +111,7 @@ index 313f40e..3cd7b2a 100644
  					     struct netlink_ext_ack *extack);
  
  /**
-@@ -433,36 +433,37 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -433,36 +433,37 @@ static int _pse_pi_delivery_power_sw_pw_
   * @pcdev: a pointer to the PSE controller device
   * @pw_d: a pointer to the PSE power domain
   *
@@ -191,7 +192,7 @@ index 313f40e..3cd7b2a 100644
  }
  
  /**
-@@ -556,69 +559,262 @@ static int _pse_pi_disable(struct pse_controller_dev *pcdev, int id)
+@@ -556,69 +559,262 @@ static int _pse_pi_disable(struct pse_co
  	if (ret)
  		return ret;
  
@@ -268,29 +269,23 @@ index 313f40e..3cd7b2a 100644
 +				const unsigned long *pis)
 +{
 +	int i, id = -1;
- 
--	return ret;
++
 +	for_each_set_bit(i, pis, pcdev->nr_lines) {
 +		if (id < 0 || pcdev->pi[i].prio < pcdev->pi[id].prio)
 +			id = i;
 +	}
-+
-+	return id;
- }
  
- /**
-- * pse_disable_pi_prio - Disable all PIs of a given priority inside a PSE
-- *			 power domain
++	return id;
++}
++
++/**
 + * pse_pw_d_select_pis_to_disable - Select the PIs to disable to make room for
 + *				    the power request of a PI
-  * @pcdev: a pointer to the PSE
-- * @pw_d: a pointer to the PSE power domain
-- * @prio: priority
++ * @pcdev: a pointer to the PSE
 + * @id: index of the PSE PI that requests power
 + * @pw_req: power requested in mW
 + * @off: bitmap of PIs, empty on entry; set to the PIs selected
-  *
-- * Return: 0 on success and failure value on error
++ *
 + * Only the PIs of this PSE controller that hold budget in the power domain of
 + * the PI, with a lower priority (higher value), are selected, if they are
 + * enabled or can still turn on: a PI that is off may be waiting for the
@@ -307,15 +302,11 @@ index 313f40e..3cd7b2a 100644
 + *
 + * Return: 0 on success, -ERANGE if disabling all those PIs can't make room,
 + *	   with @off empty again, and another failure value on error
-  */
--static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
--			       struct pse_power_domain *pw_d,
--			       int prio)
++ */
 +static int pse_pw_d_select_pis_to_disable(struct pse_controller_dev *pcdev,
 +					  int id, int pw_req,
 +					  unsigned long *off)
- {
--	int i;
++{
 +	struct pse_pi *pi = &pcdev->pi[id];
 +	unsigned long *pis;
 +	int i, ret = 0;
@@ -324,9 +315,8 @@ index 313f40e..3cd7b2a 100644
 +	pis = bitmap_zalloc(pcdev->nr_lines, GFP_KERNEL);
 +	if (!pis)
 +		return -ENOMEM;
- 
- 	for (i = 0; i < pcdev->nr_lines; i++) {
--		int ret;
++
++	for (i = 0; i < pcdev->nr_lines; i++) {
 +		if (pcdev->pi[i].pw_d != pi->pw_d ||
 +		    pcdev->pi[i].prio <= pi->prio ||
 +		    !pcdev->pi[i].pw_allocated_mW)
@@ -370,22 +360,33 @@ index 313f40e..3cd7b2a 100644
 +
 +out:
 +	bitmap_free(pis);
-+	return ret;
-+}
-+
-+/**
+ 	return ret;
+ }
+ 
+ /**
+- * pse_disable_pi_prio - Disable all PIs of a given priority inside a PSE
+- *			 power domain
 + * pse_pis_power_again - Enable the PIs again that were disabled to make room
-+ * @pcdev: a pointer to the PSE
+  * @pcdev: a pointer to the PSE
+- * @pw_d: a pointer to the PSE power domain
+- * @prio: priority
 + * @off: bitmap of the PIs disabled, which still hold their budget
-+ *
+  *
+- * Return: 0 on success and failure value on error
 + * A PI that fails to enable is disabled again, which frees its budget, and
 + * waits for power.
-+ */
+  */
+-static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
+-			       struct pse_power_domain *pw_d,
+-			       int prio)
 +static void pse_pis_power_again(struct pse_controller_dev *pcdev,
 +				const unsigned long *off)
-+{
-+	int i;
+ {
+ 	int i;
  
+-	for (i = 0; i < pcdev->nr_lines; i++) {
+-		int ret;
+-
 -		if (pcdev->pi[i].prio != prio ||
 -		    pcdev->pi[i].pw_d != pw_d ||
 -		    pse_pi_is_hw_enabled(pcdev, i) <= 0)
@@ -487,7 +488,7 @@ index 313f40e..3cd7b2a 100644
  }
  
  /**
-@@ -628,39 +824,45 @@ static int pse_disable_pi_prio(struct pse_controller_dev *pcdev,
+@@ -628,39 +824,45 @@ static int pse_disable_pi_prio(struct ps
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
   * @pw_req: power requested in mW
@@ -551,7 +552,7 @@ index 313f40e..3cd7b2a 100644
  }
  
  /**
-@@ -668,12 +870,16 @@ pse_pi_allocate_pw_budget_static_prio(struct pse_controller_dev *pcdev, int id,
+@@ -668,12 +870,16 @@ pse_pi_allocate_pw_budget_static_prio(st
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
   * @pw_req: power requested in mW
@@ -569,7 +570,7 @@ index 313f40e..3cd7b2a 100644
  {
  	struct pse_pi *pi = &pcdev->pi[id];
  
-@@ -683,7 +889,7 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
+@@ -683,7 +889,7 @@ static int pse_pi_allocate_pw_budget(str
  	/* PSE_BUDGET_EVAL_STRAT_STATIC */
  	if (pi->pw_d->budget_eval_strategy == PSE_BUDGET_EVAL_STRAT_STATIC)
  		return pse_pi_allocate_pw_budget_static_prio(pcdev, id, pw_req,
@@ -578,7 +579,7 @@ index 313f40e..3cd7b2a 100644
  
  	return 0;
  }
-@@ -694,16 +900,22 @@ static int pse_pi_allocate_pw_budget(struct pse_controller_dev *pcdev, int id,
+@@ -694,16 +900,22 @@ static int pse_pi_allocate_pw_budget(str
   *				       acquired.
   * @pcdev: a pointer to the PSE
   * @id: index of the PSE control
@@ -602,7 +603,7 @@ index 313f40e..3cd7b2a 100644
  	int ret, pw_req;
  
  	if (!ops->pi_get_pw_req) {
-@@ -750,11 +962,13 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -750,11 +962,13 @@ static int _pse_pi_delivery_power_sw_pw_
  			ret = _pse_pi_disable(pcdev, id);
  			if (ret)
  				return ret;
@@ -618,7 +619,7 @@ index 313f40e..3cd7b2a 100644
  	}
  
  	ret = ops->pi_enable(pcdev, id);
-@@ -762,14 +976,30 @@ static int _pse_pi_delivery_power_sw_pw_ctrl(struct pse_controller_dev *pcdev,
+@@ -762,14 +976,30 @@ static int _pse_pi_delivery_power_sw_pw_
  		NL_SET_ERR_MSG_FMT(extack,
  				   "PI %d: enable error %d",
  				   id, ret);
@@ -654,7 +655,7 @@ index 313f40e..3cd7b2a 100644
  }
  
  #if IS_ENABLED(CONFIG_LEDS_TRIGGERS)
-@@ -969,6 +1199,7 @@ static int pse_pi_enable(struct regulator_dev *rdev)
+@@ -969,6 +1199,7 @@ static int pse_pi_enable(struct regulato
  {
  	struct pse_controller_dev *pcdev = rdev_get_drvdata(rdev);
  	const struct pse_controller_ops *ops;
@@ -662,7 +663,7 @@ index 313f40e..3cd7b2a 100644
  	int id, ret = 0;
  
  	ops = pcdev->ops;
-@@ -984,12 +1215,18 @@ static int pse_pi_enable(struct regulator_dev *rdev)
+@@ -984,12 +1215,18 @@ static int pse_pi_enable(struct regulato
  		if (pcdev->pi[id].isr_pd_detected) {
  			struct netlink_ext_ack extack;
  
@@ -682,7 +683,7 @@ index 313f40e..3cd7b2a 100644
  		pse_led_update(pcdev, id);
  		mutex_unlock(&pcdev->lock);
  		return ret;
-@@ -1583,14 +1820,20 @@ static int pse_set_config_isr(struct pse_controller_dev *pcdev, int id,
+@@ -1583,14 +1820,20 @@ static int pse_set_config_isr(struct pse
  
  	if (notifs & ETHTOOL_C33_PSE_EVENT_CLASSIFICATION) {
  		struct netlink_ext_ack extack;

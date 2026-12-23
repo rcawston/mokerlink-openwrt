@@ -79,18 +79,19 @@ allocation. The recursion was not seen on hardware: with these functions
 run in user space, with mocked controllers and random events, making
 room recursed without end before this change, and doesn't with it.
 
-I tested an earlier version of this change on a switch with two RTL8239
-controllers, whose driver isn't in mainline yet, with OpenWrt's 6.18
-kernel. In that version, the PIs turned off gave back their budget
-before the PI requested its own. The budget was set to 120 W, and a
-test-only change to the driver counted two of the PDs as 75 W each, so
-that only one of them fits. A PI of higher priority turns off only the
-PI whose budget it needs, that PI is powered again once the budget is
-free, and no PI is turned off when that wouldn't make room. The test
-doesn't reach the cases where turning a PI on or off fails, or where a
-PI gives back budget because its request changed. On that kernel, the
-budget is requested from the supply handle that the power domain shares;
-the change for mainline uses that of the PI, and is build-tested.
+I tested this change and the next one together on a switch with two
+RTL8239 controllers, whose driver isn't in mainline yet, with OpenWrt's
+6.18 kernel. The budget was set to 120 W, and a test-only change to the
+driver counted two of the three PDs, all of class 4, as 75 W each, so
+that only one of the two fits. A PI of higher priority turns off only
+the PI whose budget it needs, when its PD is plugged in, on an admin
+enable and on a priority change. That PI is powered again once the
+budget is free, and no PI is turned off when that wouldn't make room.
+The test doesn't reach the cases where turning a PI on or off fails, or
+where a PI gives back budget because its request changed. On that
+kernel, the budget is requested from the supply handle that the power
+domain shares; the change for mainline uses that of the PI, and is
+build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/
