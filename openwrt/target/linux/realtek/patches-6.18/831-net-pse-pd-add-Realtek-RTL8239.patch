@@ -15,7 +15,7 @@ diff --git a/drivers/net/pse-pd/Kconfig b/drivers/net/pse-pd/Kconfig
 index 04c996fe4..aab1c47ea 100644
 --- a/drivers/net/pse-pd/Kconfig
 +++ b/drivers/net/pse-pd/Kconfig
-@@ -88,4 +88,16 @@ config PSE_HASIVO_HS104
+@@ -98,4 +98,16 @@ config PSE_HASIVO_HS104
  	  Support for the Hasivo HS104 PoE PSE Controller chip.
  	  This driver allows control and monitoring of PoE ports via I2C.
  
@@ -36,8 +36,8 @@ diff --git a/drivers/net/pse-pd/Makefile b/drivers/net/pse-pd/Makefile
 index 511255854..be7d12db1 100644
 --- a/drivers/net/pse-pd/Makefile
 +++ b/drivers/net/pse-pd/Makefile
-@@ -11,3 +11,4 @@ obj-$(CONFIG_PSE_PD692X0) += pd692x0.o
- obj-$(CONFIG_PSE_SI3474) += si3474.o
+@@ -12,3 +12,4 @@ obj-$(CONFIG_PSE_SI3474) += si3474.o
  obj-$(CONFIG_PSE_TPS23881) += tps23881.o
+ obj-$(CONFIG_PSE_ICPLUS_IP804) += icplus_ip804.o
  obj-$(CONFIG_PSE_HASIVO_HS104) += hasivo_hs104.o
 +obj-$(CONFIG_PSE_REALTEK_RTL8239) += realtek-rtl8239.o

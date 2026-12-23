@@ -31,6 +31,7 @@ These are the usual causes on a 10G switch, roughly in order of likelihood:
    VoIP), add them: *Network → Interfaces → Devices → switch → Configure →
    Bridge VLAN filtering*. Add each VLAN ID and mark it tagged (`t`) on
    trunk ports and untagged (`u`, plus `*` for the PVID) on access ports.
+   Use IDs from 1 to 4079: the switch driver reserves 4080 to 4094.
 2. **Jumbo frames.** Ports accept frames up to MTU 9200, so jumbo traffic
    between hosts at MTU 9000 passes. If you lowered the port MTU, frames
    larger than it are dropped silently. Test with `ping -M do -s 8972 <host>`.

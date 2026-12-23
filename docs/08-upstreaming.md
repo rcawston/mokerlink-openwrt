@@ -26,7 +26,7 @@ As of 22 December 2026:
 | PoE LEDs in OpenWrt | OpenWrt | through [openwrt/openwrt#25341](https://github.com/openwrt/openwrt/pull/25341) (software-controlled LEDs in the realtek switch driver), tested on this board; the board's LED nodes follow once it is merged |
 | shared-SCL I²C (`i2c`) | linux-i2c | [sent and withdrawn](https://lore.kernel.org/all/20261018194315.945-1-ross@r-sc.ca/): `i2c-gpio` does it |
 | board.json PoE default | netifd | [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97), merged on 20 October 2026 (`06fc90458560`), in OpenWrt's netifd package since 28 October 2026 (`0747c5b48890`); the base-files function is in OpenWrt as `80a409022c` |
-| the board | OpenWrt | [openwrt/openwrt#26042](https://github.com/openwrt/openwrt/pull/26042), two commits, without the PoE LEDs; rebased on 16 December 2026. Support for the RTL8238, by jmspswny, is to follow on top of it, with the driver moved to a generic pending patch |
+| the board | OpenWrt | [openwrt/openwrt#26042](https://github.com/openwrt/openwrt/pull/26042), two commits, without the PoE LEDs; rebased on 22 December 2026. Support for the RTL8238, by jmspswny, is to follow on top of it, with the driver moved to a generic pending patch |
 | PSE priority choices in the web UI | LuCI | [openwrt/luci#9141](https://github.com/openwrt/luci/pull/9141) |
 | RTL8239 PSE (`pse`), PSE LED trigger names (`pse-led-triggers`) | netdev, linux-leds | not sent; wait for the PSE series they depend on ([Dependencies](#dependencies)) |
 

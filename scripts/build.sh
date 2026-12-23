@@ -45,11 +45,13 @@ if ! git -C "$OPENWRT_DIR" cat-file -e "$OPENWRT_COMMIT^{commit}" 2>/dev/null; t
 fi
 
 # The checkout under build/ is generated: reset tracked files to the pinned
-# commit so the board patch always applies to a pristine tree. dl/, feeds/,
-# staging_dir/ and build_dir/ are untracked and survive, so rebuilds are
-# incremental.
+# commit so the board patch always applies to a pristine tree, and remove what
+# an earlier version of this repository copied into package/ and target/, such
+# as patches that OpenWrt has by now. dl/, feeds/, staging_dir/ and build_dir/
+# survive, so rebuilds are incremental.
 git -C "$OPENWRT_DIR" checkout -q -f "$OPENWRT_COMMIT"
 git -C "$OPENWRT_DIR" reset -q --hard "$OPENWRT_COMMIT"
+git -C "$OPENWRT_DIR" clean -q -fd -- package target
 
 log "Applying board support"
 for p in "$REPO_ROOT"/patches/*.patch; do
