@@ -14,13 +14,13 @@ to Linux was withdrawn after a review pointed that out.
 
 ## Status
 
-As of 16 December 2026:
+As of 22 December 2026:
 
 | Submission | Where | State |
 |---|---|---|
-| PSE core fixes (`pse-fix`, three patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds two: no second budget for a powered port, and turning off ports of lower priority without the recursion that can overflow the stack. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; not sent yet, waits for a test on the switch. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December fixes the same bug as v2 |
+| PSE core fixes (`pse-fix`, four patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds three: no second budget for a powered port, turning off ports of lower priority without the recursion that can overflow the stack, and power freed on one controller for the ports that wait on another. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; not sent yet: the last two wait for a test on the switch, where an earlier version of the third passed, and net-next is closed until early January. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December for the same bug as v2 is withdrawn in favour of this series |
 | PSE core fixes | OpenWrt, generic pending patches | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994) has v2; to be updated once v3 is on netdev |
-| PSE budget across controllers | netdev | planned after v3: a port waiting on one chip doesn't get the power freed on the other. First the retry, then turning off ports of the other chip |
+| PSE priorities across controllers | netdev | planned after v3: turning off ports of lower priority on the other chip |
 | switch link change fix | OpenWrt | [openwrt/openwrt#25995](https://github.com/openwrt/openwrt/pull/25995), merged on 21 October 2026 (`906c981d2c3b`) after the update Markus Stockhausen asked for: the MAC link change stays for ports with in-band status, and the interrupt handler doesn't look at the PHY of an SFP module. `patches/0003-*` goes when `OPENWRT_COMMIT` is moved past it |
 | RTL9300 port LEDs (`leds`) | linux-leds | [sent and withdrawn](https://lore.kernel.org/all/20261018194339.132-1-ross@r-sc.ca/): Andrew Lunn asked for port LEDs in the switch driver's port nodes, and Markus Stockhausen, who keeps OpenWrt's RTL930x switch driver, has no time to take it upstream yet |
 | PoE LEDs in OpenWrt | OpenWrt | through [openwrt/openwrt#25341](https://github.com/openwrt/openwrt/pull/25341) (software-controlled LEDs in the realtek switch driver), tested on this board; the board's LED nodes follow once it is merged |
@@ -39,7 +39,7 @@ As of 16 December 2026:
 | PSE LED trigger names in `leds/common.yaml` | not needed | `pse-led-triggers`: with the PSE LED trigger series |
 | board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in OpenWrt as `80a409022c`; netifd itself: `device: add a board.json default for the pse option`, merged in [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97) (`netifd TREE`) | none |
 | the device | `realtek: rtl930x: add support for MokerLink POE-10G07110GSM` | none |
-| PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, and a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing | this repository's `835-*` to `837-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
+| PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing, and PIs of all controllers on a supply get budget freed on one of them | this repository's `835-*` to `838-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
 | link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change` (`patches/0003-*`, a patch to OpenWrt's own driver), a separate pull request (`openwrt TREE dsa-fix`) | none |
 
 Not submitted: the `mokerlink-*` tools and the first-boot defaults in

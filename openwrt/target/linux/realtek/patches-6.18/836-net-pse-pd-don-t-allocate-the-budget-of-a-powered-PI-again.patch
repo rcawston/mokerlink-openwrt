@@ -28,8 +28,11 @@ state read error and of a failed disable in its review of v1 of "net:
 pse-pd: don't enable a PI again while disabling it" (the Link below). Not
 seen on hardware: with these functions run in user space, with a mocked
 controller that turns PIs on with the delay of the TPS23881, these cases
-leaked budget, and don't with this change. Build-tested. What is left, a
-second allocation while making room for a PI, is for the next patch.
+leaked budget, and don't with this change. The first three patches of the
+series were tested together on a switch with two RTL8239 controllers, but
+that test doesn't reach these cases. The change for mainline is
+build-tested. What is left, a second allocation while making room for a
+PI, is for the next patch.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
 Link: https://lore.kernel.org/netdev/179243532177.3135.6604862508015344848@kernel.org/

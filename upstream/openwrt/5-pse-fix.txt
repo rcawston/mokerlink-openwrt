@@ -9,12 +9,16 @@ the PSE drivers with the static budget strategy, such as the TPS23881.
 
 A port that is powered already can also get its budget a second time, and
 with port priorities, making room for a port can recurse until the stack
-overflows.
+overflows. When PSE controllers share a power supply, a port that waits
+for power on one of them doesn't get what is freed on another.
 
-Add the three fixes sent to netdev as pending patches, after the PSE poll
+Add the four fixes sent to netdev as pending patches, after the PSE poll
 helper and LED trigger series that they apply on top of.
 
-The first one is tested on a MokerLink POE-10G07110GSM, with two Realtek
-RTL8239 PSE controllers: a disabled port stays off, and the allocated
-budget is back to 0 after a disable and after an unplug. The other two
-are build-tested.
+Tested on a MokerLink POE-10G07110GSM, with two Realtek RTL8239 PSE
+controllers and a small budget: a disabled port stays off, the allocated
+budget is back to 0 after a disable and after an unplug, and a port of
+higher priority turns off only the port whose power it needs, which gets
+it back later. That was with an earlier version of the third fix. The
+test doesn't reach the cases of the second one, and the fourth is only
+build-tested.

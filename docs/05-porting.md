@@ -447,14 +447,15 @@ partition. The build makes two images for it
   getting its budget a second time. `837-*` switches off only the ports
   needed to make room, chosen from the lowest priority before switching
   any, powers them again if that fails, and retries waiting ports from the
-  highest priority. Both are to be sent with v3 of `835-*`; not tested on
-  the switch.
-- **PoE budget across the two chips:** both chips share the 260 W, but the
-  PSE core sheds and retries only ports of the chip that has the event
-  (front ports 1-3 on one, 4-7 on the other). A port of one chip doesn't
-  get power freed on the other until something changes on its own chip.
-  Fixing that is a PSE core change, planned for after v3 of the PSE core
-  fixes.
+  highest priority. `838-*` offers power freed on one chip to the ports
+  that wait on the other. All three are to be sent with v3 of `835-*`. An
+  earlier version of `837-*` is tested on the switch; the test doesn't
+  reach the cases of `836-*`, and `838-*` is not tested yet.
+- **PoE priorities across the two chips:** both chips share the 260 W, but
+  a port only switches off ports of lower priority on its own chip (front
+  ports 1-3 on one, 4-7 on the other). Between the chips, a waiting port
+  only gets power that is free. Changing that is a PSE core change,
+  planned for after v3 of the PSE core fixes.
 - **PoE pairsets:** which channel of a port is alternative A and which B.
 - **Fans and the PHY temperatures:** the ADT7476 doesn't see the 10G
   PHYs' own sensors, as in the stock firmware. Letting those drive the
