@@ -27,6 +27,13 @@ with priorities, the budget of a PI turned off going to another PI that
 waits. With two of them on one supply, look for a PI that stays off on
 one after budget is freed on the other.
 
+Patch 5 isn't about the budget: when turning a PI off fails, ethtool
+reports success, and can't turn the PI off any more after that. This
+affects all PSE drivers, and the fix needs only patch 1, for context.
+Sashiko reported it for v1 and v2. I had left it to the discussion with
+Kyle Swenson, but his RFC (linked below) doesn't report the error either,
+and this is a one-line fix.
+
 v2 was patch 1 alone, which keeps the retry after turning a PI off to make
 room, and with it the recursion.
 
@@ -75,17 +82,17 @@ accesses failed. Without failures or limit changes, no PI was left
 waiting for budget that was unclaimed, or, with one controller, that it
 could get from PIs of lower priority.
 
-Patch 1 was tested as v2 on a switch with two RTL8239 controllers. All
-four patches were tested together on the same switch, on OpenWrt's 6.18
-kernel. The patches for 6.18 differ from this series only in context and
-in the supply handle used for the budget: that of the power domain,
-instead of that of the PI. This series itself is build-tested. The
-budget was set to 120 W, with three class 4 PDs: an access point, and
-two cameras that a test-only change to the driver counted as 75 W each,
-so that only one of them fits. The RTL8239 driver in that build is the
-one in OpenWrt's pull request 26042, plus fixes for failed register
-accesses, for a port that has power without budget, and for a class read
-while the chip still detects the PD.
+Patch 1 was tested as v2 on a switch with two RTL8239 controllers, and by
+James Sweeney on one with an RTL8238B. Patches 1 to 4 were tested
+together on the first switch, on OpenWrt's 6.18 kernel. The patches for
+6.18 differ from this series only in context and in the supply handle
+used for the budget: that of the power domain, instead of that of the PI.
+This series itself hasn't run on hardware. The budget was set to 120 W,
+with three class 4 PDs: an access point, and two cameras that a test-only
+change to the driver counted as 75 W each, so that only one of them fits.
+The RTL8239 driver in that build is the one in OpenWrt's pull request
+26042, plus fixes for failed register accesses, for a port that has power
+without budget, and for a class read while the chip still detects the PD.
 
 With the access point and one camera on one controller, the other camera
 on the other controller, and the same priority for all:
@@ -114,8 +121,11 @@ waited on the other controller stayed off for 86 s with the whole budget
 free, until I plugged it in again.
 
 These tests don't reach the cases that patch 2 fixes. Of patch 3, they
-don't reach those where turning a PI on or off fails, or where a PI
-gives back budget because its request changed. They aren't aimed at the
-cases where the worker of patch 4 gives budget back. I didn't try to
-reproduce the recursion on the switch without patch 3. Kory, a test on a
-TPS23881 would be welcome.
+don't reach those where turning a PI on or off fails, or where a PI gives
+back budget because its request changed. They aren't aimed at the cases
+where the worker of patch 4 gives budget back. I didn't try to reproduce
+the recursion on the switch without patch 3. Kory, a test on a TPS23881
+would be welcome.
+
+Patch 5 is newer than these tests. It was tested with the whole series on
+User Mode Linux, with a mocked controller whose disable fails.

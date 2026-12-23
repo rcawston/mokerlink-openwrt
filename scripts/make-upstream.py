@@ -130,6 +130,9 @@ SERIES = {
             ('4-share.txt', [],
              '838-net-pse-pd-offer-freed-budget-to-the-PIs-of-all-controllers.patch',
              'share.diff'),
+            ('5-disable.txt', [],
+             '839-net-pse-pd-report-the-error-when-disabling-a-PI-fails.patch',
+             'disable.diff'),
         ],
     },
 }

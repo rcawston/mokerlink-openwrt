@@ -11,6 +11,9 @@ off, and miscounts a static power budget:
   kernel stack overflows, or powers the ports turned off for it again.
 - When PSE controllers share a power supply, a port that waits for power
   on one of them doesn't get what is freed on another.
+- When turning a port off fails, ethtool reports success, and can't turn
+  it off any more after that. This also happens without software power
+  control.
 
 The first one also affects the Si3474 when its interrupt is used. With a
 static budget, it and the recursion need a driver that still reports the
@@ -20,13 +23,14 @@ its datasheet the TPS23881 clears the class, so it shouldn't show them.
 Add a pending patch for each, after the PSE poll helper and LED trigger
 series that they apply on top of. The first one was sent to netdev as v2:
 https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/
-The other three are new in v3, which is still to be sent.
+The other four are new in v3, which is still to be sent.
 
 Tested on a MokerLink POE-10G07110GSM, with two Realtek RTL8239 PSE
-controllers, whose driver isn't in OpenWrt yet. The budget was set to
-120 W, and a test-only change counted two of the three class 4 PDs as
-75 W each. A disabled port stays off, and the allocated budget is back to
-0 with everything unplugged. A port of higher priority turns off only the
+controllers, whose driver isn't in OpenWrt yet. The budget was set to 120
+W, and a test-only change counted two of the three class 4 PDs as 75 W
+each. A disabled port stays off, and the allocated budget is back to 0
+with everything unplugged. A port of higher priority turns off only the
 port whose power it needs, which gets it back when the first one is
 disabled. A port that waits on one controller gets the power freed on the
-other. The test doesn't reach the cases of the second fix.
+other. The test doesn't reach the cases of the second fix. The last one
+is newer than this test, and was only tested with simulated controllers.

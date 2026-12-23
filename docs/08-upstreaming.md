@@ -18,8 +18,8 @@ As of 22 December 2026:
 
 | Submission | Where | State |
 |---|---|---|
-| PSE core fixes (`pse-fix`, four patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds three: no second budget for a powered port, turning off ports of lower priority without the recursion that can overflow the stack, and power freed on one controller for the ports that wait on another. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; tested on the switch with the 6.18 kernel, not sent yet: net-next is closed until early January. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December for the same bug as v2 is withdrawn in favour of this series |
-| PSE core fixes | OpenWrt, generic pending patches | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994) has v3, before it is on netdev. The Si3474 change of [openwrt/openwrt#27545](https://github.com/openwrt/openwrt/pull/27545) must be merged first; that PR also has a copy of the first patch, and only one copy can go in |
+| PSE core fixes (`pse-fix`, five patches) | netdev, `[PATCH net-next]` | [v1](https://lore.kernel.org/netdev/20261018182005.1193-1-ross@r-sc.ca/) and [v2](https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/) were one patch, for a disabled port that is powered again. v3 adds four: no second budget for a powered port, turning off ports of lower priority without the recursion that can overflow the stack, power freed on one controller for the ports that wait on another, and an error instead of success when a port fails to switch off. Rebased on net-next, where Carlo Szelinsky's fixes to the same code are; tested on the switch with the 6.18 kernel, except for the last one, which is only tested with a simulated controller; not sent yet: net-next is closed until early January. [A patch of Daniel Golle](https://lore.kernel.org/netdev/ffd0ced13f1d9de3e73d8136ec93f890fac80f79.1797334293.git.daniel@makrotopia.org/) of 15 December for the same bug as v2 is withdrawn in favour of this series |
+| PSE core fixes | OpenWrt, generic pending patches | [openwrt/openwrt#25994](https://github.com/openwrt/openwrt/pull/25994) has the first four patches of v3, before they are on netdev. The Si3474 change of [openwrt/openwrt#27545](https://github.com/openwrt/openwrt/pull/27545) must be merged first; that PR also has a copy of the first patch, and only one copy can go in |
 | PSE priorities across controllers | netdev | planned after v3: turning off ports of lower priority on the other chip |
 | switch link change fix | OpenWrt | [openwrt/openwrt#25995](https://github.com/openwrt/openwrt/pull/25995), merged on 21 October 2026 (`906c981d2c3b`) after the update Markus Stockhausen asked for: the MAC link change stays for ports with in-band status, and the interrupt handler doesn't look at the PHY of an SFP module. `patches/0003-*` goes when `OPENWRT_COMMIT` is moved past it |
 | RTL9300 port LEDs (`leds`) | linux-leds | [sent and withdrawn](https://lore.kernel.org/all/20261018194339.132-1-ross@r-sc.ca/): Andrew Lunn asked for port LEDs in the switch driver's port nodes, and Markus Stockhausen, who keeps OpenWrt's RTL930x switch driver, has no time to take it upstream yet |
@@ -39,7 +39,7 @@ As of 22 December 2026:
 | PSE LED trigger names in `leds/common.yaml` | not needed | `pse-led-triggers`: with the PSE LED trigger series |
 | board.json default for netifd's `pse` option | `base-files: add a uci-defaults function for the PSE default` (`patches/0004-*`), in OpenWrt as `80a409022c`; netifd itself: `device: add a board.json default for the pse option`, merged in [openwrt/netifd#97](https://github.com/openwrt/netifd/pull/97) (`netifd TREE`) | none |
 | the device | `realtek: rtl930x: add support for MokerLink POE-10G07110GSM` | none |
-| PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing, and PIs of all controllers on a supply get budget freed on one of them | this repository's `835-*` to `838-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
+| PSE core fixes: a PI disabled with software power control is not enabled again by the retry of its power domain, a powered PI doesn't get its budget twice, a PI of higher priority gets the budget of the PIs of lower priority that it turns off, without recursing, PIs of all controllers on a supply get budget freed on one of them, and a disable that failed is reported | this repository's `835-*` to `839-*` as `generic/pending-6.18/899-*`, a separate pull request (`openwrt TREE pse-fix`) | `pse-fix`: net-next (`Fixes: ffef61d6d273`), netdev |
 | link change fix in the switch driver | `realtek: dsa: let phylib read the PHY on a port link change` (`patches/0003-*`, a patch to OpenWrt's own driver), a separate pull request (`openwrt TREE dsa-fix`) | none |
 
 Not submitted: the `mokerlink-*` tools and the first-boot defaults in
@@ -251,9 +251,9 @@ first, so `*.patch` is only the new version. netdev wants at least 24
 hours between versions, and each version as a new thread rather than a
 reply to the earlier one.
 
-The PSE core fixes go to net-next, which has other fixes to the same
-functions that the net tree doesn't. The bugs are in the code since the
-budget evaluation strategies were added. They are made against it (the same
+The PSE core fixes go to net-next: patches 3 and 4 are large for fixes,
+and build on the first two. The bugs are in the code since the budget
+evaluation strategies were added. They are made against it (the same
 functions as in OpenWrt's kernel, where the power domain still holds the
 supply handle that each PI uses in net-next) and build-tested on it
 (`scripts/check-kernel.sh`, which CI runs on the tip of net-next with

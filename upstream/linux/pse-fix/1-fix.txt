@@ -30,3 +30,4 @@ Tested on that switch with OpenWrt's 6.18 kernel; the change for
 mainline is the same apart from context and is build-tested.
 
 Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
+Tested-by: James Sweeney <github@jmspswny.com>

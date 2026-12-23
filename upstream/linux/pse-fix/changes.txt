@@ -1,7 +1,8 @@
 Changes in v3:
-- Target net-next instead of net: it has recent fixes by Carlo Szelinsky
-  and Kory to the same functions, and each PI uses its own supply handle
-  for the budget.
+- Target net-next instead of net: patches 3 and 4 are large for fixes, and
+  build on the first two.
+- Rebase on the recent fixes by Carlo Szelinsky and Kory to the same
+  functions: each PI now uses its own supply handle for the budget.
 - New patch 2, so that a powered PI doesn't get its budget a second time.
 - New patch 3: make room for a PI without the retry that v2 kept, which
   can recurse, and retry from the highest priority. The cut-off by
@@ -9,6 +10,8 @@ Changes in v3:
   Kory).
 - New patch 4, so that a PI also gets budget freed on another controller
   of the same supply.
+- New patch 5, so that a disable that failed is reported and can be tried
+  again (Sashiko).
 
 v2: https://lore.kernel.org/netdev/20261019220835.613-1-ross@r-sc.ca/
 

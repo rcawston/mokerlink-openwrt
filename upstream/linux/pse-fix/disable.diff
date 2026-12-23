@@ -1,0 +1,13 @@
+diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
+index cb6dc1bb57e4af2745b0c501686b0957860cbd75..e200ebd4da17925d50a1ff469e2cb37d53ee8f67 100644
+--- a/drivers/net/pse-pd/pse_core.c
++++ b/drivers/net/pse-pd/pse_core.c
+@@ -1157,7 +1157,7 @@ static int pse_pi_disable(struct regulator_dev *rdev)
+ 	}
+ 
+ 	mutex_unlock(&pcdev->lock);
+-	return 0;
++	return ret;
+ }
+ 
+ static int _pse_pi_get_voltage(struct regulator_dev *rdev)

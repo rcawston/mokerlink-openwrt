@@ -449,9 +449,11 @@ partition. The build makes two images for it
   needed to make room, chosen from the lowest priority before switching
   any, powers them again if that fails, and retries waiting ports from the
   highest priority. `838-*` offers power freed on one chip to the ports
-  that wait on the other. All three are to be sent with v3 of `835-*`.
-  They are tested together on the switch, but the test doesn't reach the
-  cases of `836-*`.
+  that wait on the other. They are tested together on the switch, but the
+  test doesn't reach the cases of `836-*`. `839-*` reports the error when
+  a port fails to switch off: before, `ethtool` reported success and
+  couldn't switch the port off any more (only seen in a simulation, not on
+  the switch). All four are to be sent with v3 of `835-*`.
 - **PoE priorities across the two chips:** both chips share the 260 W, but
   a port only switches off ports of lower priority on its own chip (front
   ports 1-3 on one, 4-7 on the other). Between the chips, a waiting port
