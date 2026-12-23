@@ -1,7 +1,7 @@
 #!/bin/sh
 # mokerlink-pse-prio-test [OUTPUT_FILE]
 #
-# Guided test of the PSE core fixes (patches 835 and 837; 836 is in the
+# Guided test of the PSE core fixes (patches 835, 837 and 838; 836 is in the
 # firmware too, but no step reaches a case that it fixes), for the test
 # firmware of branch test-pse-v3. Its PoE budget is 120 W, and it counts any
 # PD on ports 1, 2 and 5 as 75 W at least, so that two of them don't fit
@@ -22,9 +22,10 @@
 #   2. only the ports needed are turned off: B turns A off, and C stays on
 #   3. nothing is turned off when that can't make room: with A first, B
 #      waits, and C stays on
-#   4. the known limit across the chips: with A and C on ports 5 and 6,
-#      which are on the other RTL8239, B on port 1 waits, and stays off
-#      when they are unplugged, until it is plugged in again
+#   4. budget freed on one chip goes to a port that waits on the other: with
+#      A and C on ports 5 and 6, which are on the other RTL8239, B on port 1
+#      waits, and gets power when A is unplugged. Then the other way round:
+#      A waits on port 5, and gets power when port 1 is switched off
 #   5. switching a port off holds, and gives its budget back
 #
 # Each step waits up to 30 s for the ports to get where they should, then
@@ -33,6 +34,8 @@
 # own link down and up while they start, so before such a step it waits
 # until their links are steady: up to 4 minutes for a camera, and 8 for the
 # access point.
+#
+# It asks to check the cable when the switch finds no device on a port.
 #
 # Prepare: flash the test firmware, and plug nothing into ports 1-7 except
 # the PC, on port 4 or 7. If the switch reboots during the test, note the step:
@@ -53,7 +56,7 @@ run() { printf '\n$ %s\n' "$*" >>"$OUT"; "$@" >>"$OUT" 2>&1; }
 ask() { # prompt; waits for Enter, returns 1 on "s" (skip)
 	local a
 	printf '\n>>> %s\n    Enter when done, s + Enter to skip: ' "$*"
-	read -r a </dev/tty
+	read -r a </dev/tty || exit 1
 	echo ">>> $* [${a:-done}]" >>"$OUT"
 	[ "$a" != s ]
 }
@@ -140,7 +143,7 @@ changes() {
 }
 
 link_msgs() { # port since text: number of "Link is text" of the port since uptime "since"
-	dmesg | awk -v p="$1: Link is $3" -v s="$2" '
+	dmesg | awk -v p="$1: Link is $3" -v s="${2%.*}" '
 		index($0, p) { t = substr($0, 2, index($0, "]") - 2) + 0; if (t >= s) n++ }
 		END { print n + 0 }'
 }
@@ -202,7 +205,7 @@ check() {
 		echo "  timeline since $t0 (uptime, ports delivering, allotted mW):"
 		awk -v s="$t0" '$1 >= s { print "    " $0 }' "$TL"
 		for p in $PORTS; do
-			echo "  $p: $(pse "$p")"
+			echo "  $p: $(pse "$p")link $(cat "/sys/class/net/$p/speed" 2>/dev/null)"
 		done
 		echo "  changes: $c"
 	} >>"$OUT"
@@ -258,14 +261,32 @@ settle() {
 	return 0
 }
 
-detected() { # port: whether the chip finds a PD on it, for a port that waits
-	local n=5
-	while [ $n -gt 0 ]; do
+detected() { # port [seconds]: whether the chip finds a PD on it, for a port that waits
+	local n="${2:-5}"
+	while [ "$n" -gt 0 ]; do
 		pse "$1" | grep -q 'class [1-9]' && return 0
 		n=$((n - 1))
 		sleep 1
 	done
 	return 1
+}
+
+found() { # the ports of PORTS on which the chip finds a PD, powered or not
+	local p s=
+	for p in $PORTS; do
+		pse "$p" | grep -q 'class [1-9]' && s="$s $p"
+	done
+	echo "${s# }"
+}
+
+refused() { # number of power requests of a camera refused since the boot
+	dmesg | grep -c "poe: power requested $COUNTS mW out of budget"
+}
+
+seen() { # port: asks to check the cable until the chip finds a PD on it
+	until detected "$1" 15; do
+		ask "No device found on port ${1#lan}: check both ends of its cable" || return 1
+	done
 }
 
 stop() { # why: the test can't go on with these PDs
@@ -339,8 +360,8 @@ for p in $PORTS; do
 	fi
 	eval "PRIO_$p=$(prio "$p")"
 done
-while [ -n "$(delivering "$PORTS lan4 lan7")" ] || [ "$(allotted)" != 0 ]; do
-	say "Delivering: $(delivering "$PORTS lan4 lan7"), allotted $(allotted) mW"
+while [ -n "$(delivering "$PORTS lan4 lan7")" ] || [ -n "$(found)" ] || [ "$(allotted)" != 0 ]; do
+	say "Delivering: $(delivering "$PORTS lan4 lan7"), found: $(found), allotted $(allotted) mW"
 	ask "Unplug all PDs from ports 1-7" || exit 1
 	sleep 3
 done
@@ -358,18 +379,20 @@ done
 sampler &
 SAMPLER=$!
 trap 'kill $SAMPLER 2>/dev/null; restore; rm -f "$TL"' EXIT
-trap 'exit 1' INT TERM
+trap 'exit 1' INT TERM HUP
 sleep 2
 
 section "1: a port of higher priority gets the budget"
 t0=$(uptime_f)
 ask "Plug camera A into port 1" || stop "Skipped."
+seen lan1 || stop "Skipped."
 check "1.1 A on port 1 gets power" "$t0" lan1 - ||
 	stop "A must get power on port 1 for the test."
 A=$GOT_MW
 
 t0=$(uptime_f)
 ask "Plug camera B into port 2" || stop "Skipped."
+seen lan2 || stop "Skipped."
 if ! check "1.2 B on port 2 turns A off" "$t0" lan2 -; then
 	[ "$(delivering)" = "lan1 lan2" ] &&
 		stop "A and B fit together in $BUDGET mW: they must count $COUNTS mW each."
@@ -387,6 +410,7 @@ section "2: only the ports needed are turned off"
 settle lan1
 t0=$(uptime_f)
 ask "Plug access point C into port 3" || stop "Skipped."
+seen lan3 || stop "Skipped."
 check "2.1 C on port 3 gets power, A stays on" "$t0" "lan1 lan3" - lan1 ||
 	[ "$(delivering)" = "lan1 lan3" ] ||
 	stop "A and C must both get power for the rest of the test."
@@ -397,6 +421,7 @@ C=$((GOT_MW - A))
 settle lan3
 t0=$(uptime_f)
 ask "Plug camera B into port 2 again, and watch access point C on port 3" || stop "Skipped."
+seen lan2 || stop "Skipped."
 check "2.2 B turns A off, C stays on" "$t0" "lan2 lan3" $((B + C)) lan3
 note "Did C on port 3 stay on all the time, without restarting? (y/n)" ||
 	fail "2.2: C restarted, by the answer"
@@ -417,6 +442,7 @@ check "3.1 A first now, nothing changes" "$t0" "lan1 lan3" $((A + C)) "lan1 lan3
 
 t0=$(uptime_f)
 ask "Plug camera B into port 2 again, and watch access point C on port 3" || stop "Skipped."
+seen lan2 || stop "Skipped."
 sleep 5   # for B's classification, as nothing is to change
 check "3.2 B waits, A and C stay on" "$t0" "lan1 lan3" $((A + C)) "lan1 lan3"
 detected lan2 || fail "3.2: B is not detected on port 2"
@@ -427,7 +453,7 @@ t0=$(uptime_f)
 ask "Unplug camera A from port 1" || stop "Skipped."
 check "3.3 B gets power, C stays on" "$t0" "lan2 lan3" $((B + C)) lan3
 
-section "4: the known limit across the two chips"
+section "4: budget freed on one chip goes to the other"
 t0=$(uptime_f)
 ask "Unplug camera B and access point C, so that ports 1-3, 5 and 6 are empty" || stop "Skipped."
 check "4.1 nothing is allotted" "$t0" "" 0
@@ -436,32 +462,50 @@ run ethtool --set-pse lan2 prio 0
 run ethtool --set-pse lan3 prio 0
 t0=$(uptime_f)
 ask "Plug camera A into port 5" || stop "Skipped."
+seen lan5 || stop "A must be found on port 5 for this step."
 check "4.2 A gets power on port 5" "$t0" lan5 "$A" ||
 	stop "A must get power on port 5 for this step."
 settle lan5
 t0=$(uptime_f)
 ask "Plug access point C into port 6" || stop "Skipped."
+seen lan6 || stop "C must be found on port 6 for this step."
 check "4.3 C gets power on port 6, A stays on" "$t0" "lan5 lan6" $((A + C)) lan5 ||
 	[ "$(delivering)" = "lan5 lan6" ] ||
 	stop "A and C must both get power for this step."
 settle lan5 lan6
+n0=$(refused)
 t0=$(uptime_f)
 ask "Plug camera B into port 1" || stop "Skipped."
+seen lan1 || stop "B must be found on port 1 for this step."
 sleep 5   # for B's classification, as nothing is to change
 check "4.4 B waits on port 1, A and C stay on" "$t0" "lan5 lan6" $((A + C)) "lan5 lan6"
 detected lan1 || fail "4.4: B is not detected on port 1"
+n=$(($(refused) - n0))
+say "  power requests of B refused, by the kernel log: $n"
+[ "$n" -gt 0 ] || fail "4.4: the PSE core got no power request of B"
+
+t0=$(uptime_f)
+ask "Unplug camera A from port 5, and leave B and C" || stop "Skipped."
+check "4.5 B on port 1 gets the budget freed on port 5, C stays on" "$t0" "lan1 lan6" $((B + C)) lan6 ||
+	on lan1 || stop "The rest of the test needs B to get power here."
+
+t0=$(uptime_f)
+ask "Plug camera A into port 5 again" || stop "Skipped."
+seen lan5 || stop "A must be found on port 5 for this step."
+sleep 5
+check "4.6 A waits on port 5, B and C keep their power" "$t0" "lan1 lan6" $((B + C)) lan6
+detected lan5 || fail "4.6: A is not detected on port 5"
+t0=$(uptime_f)
+run ethtool --set-pse lan1 c33-pse-admin-control disable
+check "4.7 A on port 5 gets the budget of port 1, switched off" "$t0" "lan5 lan6" $((A + C)) lan6
+t0=$(uptime_f)
+run ethtool --set-pse lan1 c33-pse-admin-control enable
+sleep 5
+check "4.8 port 1 is switched on again, and waits" "$t0" "lan5 lan6" $((A + C)) lan6
 t0=$(uptime_f)
 ask "Unplug camera A and access point C, and leave camera B on port 1" || stop "Skipped."
-check "4.5 known limit: B stays off with the whole budget free" "$t0" "" 0 ||
-	say "  (if lan1 got power here, the limit across the chips is gone)"
-if on lan1; then
-	say "4.6 skipped: B has power already"
-else
-	t0=$(uptime_f)
-	ask "Unplug camera B from port 1, wait 3 seconds, and plug it in again" || stop "Skipped."
-	check "4.6 B gets power once it is plugged in again" "$t0" lan1 "$B" || on lan1 ||
-		stop "The last step needs B on port 1."
-fi
+check "4.9 B gets power, with the whole budget free" "$t0" lan1 "$B" ||
+	on lan1 || stop "The last step needs power on port 1."
 
 section "5: switching a port off holds"
 for i in 1 2 3; do
